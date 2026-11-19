@@ -135,6 +135,26 @@ class TestTeslaMadsCancelSafety(t.TestTeslaStockSafety):
     self.assertFalse(self.safety.get_mads_force_disengage_on_brake())
 
 
+class TestTeslaMadsStockLkasSafety(t.TestTeslaStockSafety):
+  # a stock LKAS rising edge is only a takeover when openpilot holds nothing, lateral included
+  def _lkas_cam(self):
+    return self._angle_cmd_msg(0, state=self.steer_control_types['LANE_KEEP_ASSIST'], bus=2)
+
+  def test_stock_lkas_ignored_while_lateral_only(self):
+    self.safety.set_mads_params(True, True, False)
+    self.safety.set_controls_allowed(False)
+    self.safety.set_controls_allowed_lateral(True)
+    self.assertTrue(self._rx(self._lkas_cam()))
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, state=True)))
+
+  def test_stock_lkas_blocks_when_disengaged(self):
+    self.safety.set_mads_params(True, True, False)
+    self.safety.set_controls_allowed(False)
+    self.safety.set_controls_allowed_lateral(False)
+    self.assertTrue(self._rx(self._lkas_cam()))
+    self.safety.set_controls_allowed_lateral(True)
+    self.assertFalse(self._tx(self._angle_cmd_msg(0, state=True)))
+
 
 def _corrupt(byte):
   def fix(msg):
