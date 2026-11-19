@@ -117,5 +117,43 @@ class TestTeslaMadsCancelSafety(t.TestTeslaStockSafety):
     self.assertFalse(self.safety.get_controls_allowed_lateral())
 
 
+
+def _corrupt(byte):
+  def fix(msg):
+    addr, dat, bus = msg
+    dat = bytearray(dat)
+    dat[byte] ^= 0xFF
+    return addr, bytes(dat), bus
+  return fix
+
+
+class TestTeslaMadsInvalidRxSafety(t.TestTeslaStockSafety):
+  # a corrupt safety message ends MADS lateral like it ends controls_allowed
+  def _lateral_only(self):
+    self.safety.set_mads_params(True, True, False)
+    self.safety.set_controls_allowed(False)
+    self.safety.set_controls_allowed_lateral(True)
+
+  def test_bad_epas_status_drops_lateral(self):
+    self._lateral_only()
+    bad = self.packer.make_can_msg_safety("EPAS3S_sysStatus", 0, {"EPAS3S_eacStatus": 1}, fix_checksum=_corrupt(7))
+    for _ in range(10):
+      self.assertFalse(self._rx(bad))
+    self.safety.safety_tick()
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+    self.assertFalse(self._tx(self._angle_cmd_msg(0, True)))
+
+  def test_bad_esp_status_with_brake_drops_lateral(self):
+    self._lateral_only()
+    bad = self.packer.make_can_msg_safety("ESP_status", 0, {"ESP_driverBrakeApply": 2}, fix_checksum=_corrupt(0))
+    self.assertFalse(self._rx(bad))
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+    self.assertFalse(self._tx(self._angle_cmd_msg(0, True)))
+
+  def test_good_epas_status_keeps_lateral(self):
+    self._lateral_only()
+    self.assertTrue(self._rx(self._angle_meas_msg(0)))
+    self.assertTrue(self.safety.get_controls_allowed_lateral())
+
 if __name__ == "__main__":
   unittest.main()

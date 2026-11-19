@@ -53,6 +53,109 @@ void set_rx_checks_received(int stale, uint32_t age) {
   }
 }
 
+// MADS: corrupt one rx check, kind 0 checksum, 1 quality flag, 2 counter
+void set_rx_check_invalid(int i, int kind) {
+  if (kind == 0) {
+    SAFETY_SET(rx_status[i].valid_checksum, false);
+  } else if (kind == 1) {
+    SAFETY_SET(rx_status[i].valid_quality_flag, false);
+  } else {
+    SAFETY_SET(rx_status[i].wrong_counters, MAX_WRONG_COUNTERS);
+  }
+}
+
+// MADS: hooks that fail every rx check a mode does not ignore (bad checksum, stuck counter, bad quality)
+static safety_hooks bad_frame_hooks;
+static const safety_hooks *bad_frame_saved_hooks;
+
+uint32_t bad_frame_checksum(const CANPacket_t *msg) {
+  (void)msg;
+  return 1U;
+}
+
+uint32_t bad_frame_computed_checksum(const CANPacket_t *msg) {
+  (void)msg;
+  return 0U;
+}
+
+uint8_t bad_frame_counter(const CANPacket_t *msg) {
+  (void)msg;
+  return 0U;
+}
+
+bool bad_frame_quality(const CANPacket_t *msg) {
+  (void)msg;
+  return false;
+}
+
+void set_bad_frame_hooks(bool on) {
+  if (on) {
+    bad_frame_saved_hooks = safety_a.setup.current_hooks;
+    bad_frame_hooks = *bad_frame_saved_hooks;
+    bad_frame_hooks.get_checksum = bad_frame_checksum;
+    bad_frame_hooks.compute_checksum = bad_frame_computed_checksum;
+    bad_frame_hooks.get_counter = bad_frame_counter;
+    bad_frame_hooks.get_quality_flag_valid = bad_frame_quality;
+    safety_a.setup.current_hooks = &bad_frame_hooks;
+    safety_b.setup.current_hooks = &bad_frame_hooks;
+    // counter 0 is never the expected next one, and wrong counters start saturated
+    for (int i = 0; i < safety_a.setup.current_safety_config.rx_checks_len; i++) {
+      SAFETY_SET(rx_status[i].last_counter, 0U);
+      SAFETY_SET(rx_status[i].wrong_counters, MAX_WRONG_COUNTERS);
+    }
+  } else {
+    safety_a.setup.current_hooks = bad_frame_saved_hooks;
+    safety_b.setup.current_hooks = bad_frame_saved_hooks;
+  }
+}
+
+int get_rx_check_bus(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].bus;
+}
+
+int get_rx_check_len(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].len;
+}
+
+// MADS: one tick against a single 2 Hz test rx check, returns rx_checks_invalid
+static const RxCheck test_low_rate_rx_check[] = {
+  {.msg = {{0x123, 0, 8, 2U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+};
+static const RxCheck test_low_rate_rx_check_exempt[] = {
+  {.msg = {{0x123, 0, 8, 2U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .ignore_frequency_check = true}, { 0 }, { 0 }}},
+};
+
+bool tick_with_low_rate_rx_check(bool exempt) {
+  const RxCheck *saved = safety_a.setup.current_safety_config.rx_checks;
+  int saved_len = safety_a.setup.current_safety_config.rx_checks_len;
+  const RxCheck *check = exempt ? test_low_rate_rx_check_exempt : test_low_rate_rx_check;
+  safety_a.setup.current_safety_config.rx_checks = check;
+  safety_b.setup.current_safety_config.rx_checks = check;
+  safety_a.setup.current_safety_config.rx_checks_len = 1;
+  safety_b.setup.current_safety_config.rx_checks_len = 1;
+  set_rx_checks_received(-1, 0);
+  safety_tick();
+  bool invalid = safety_a.state.safety_rx_checks_invalid;
+  safety_a.setup.current_safety_config.rx_checks = saved;
+  safety_b.setup.current_safety_config.rx_checks = saved;
+  safety_a.setup.current_safety_config.rx_checks_len = saved_len;
+  safety_b.setup.current_safety_config.rx_checks_len = saved_len;
+  return invalid;
+}
+
+// MADS: rx check config of the current mode, by index
+int get_rx_check_addr(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].addr;
+}
+
+int get_rx_check_frequency(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].frequency;
+}
+
+bool get_rx_check_ignore_frequency(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].ignore_frequency_check;
+}
+
 void set_controls_allowed(bool c){
   SAFETY_SET(controls_allowed, c);
 }

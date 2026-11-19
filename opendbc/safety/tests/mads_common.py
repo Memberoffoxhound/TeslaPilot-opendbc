@@ -62,6 +62,62 @@ class MadsSafetyTestBase(unittest.TestCase):
         self._rx(self._acc_state_msg(False))
         self.assertFalse(self.safety.get_controls_allowed_lateral())
 
+  # ban-safety: a bad checksum, quality flag or counter on any rx check ends lateral too, like controls_allowed
+  def test_ban_safety_invalid_rx_disengages_lateral(self):
+    n = self.safety.get_rx_checks_len()
+    if n == 0:
+      raise unittest.SkipTest("no rx checks")
+    for i in range(n):
+      for kind in (0, 1, 2):
+        with self.subTest(check=i, kind=kind):
+          self.safety.set_mads_params(True, False, False)
+          self.safety.set_timer(10_000_000)
+          self.safety.set_rx_checks_received(-1, 0)
+          self.safety.set_controls_allowed(True)
+          self.safety.set_controls_allowed_lateral(True)
+          self.safety.set_rx_check_invalid(i, kind)
+          self.safety.safety_tick()
+          self.assertFalse(self.safety.get_controls_allowed())
+          self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+  # ban-safety: one bad frame of a checked msg ends lateral on the rx path, before any tick
+  def test_ban_safety_bad_frame_disengages_lateral_before_tick(self):
+    n = self.safety.get_rx_checks_len()
+    if n == 0:
+      raise unittest.SkipTest("no rx checks")
+    rejected = 0
+    for i in range(n):
+      with self.subTest(check=i):
+        self.safety.set_mads_params(True, False, False)
+        self.safety.set_controls_allowed(True)
+        self.safety.set_controls_allowed_lateral(True)
+        msg = libsafety_py.make_CANPacket(self.safety.get_rx_check_addr(i), self.safety.get_rx_check_bus(i),
+                                          b"\x00" * self.safety.get_rx_check_len(i))
+        self.safety.set_bad_frame_hooks(True)
+        try:
+          valid = self.safety.safety_rx_hook(msg)
+        finally:
+          self.safety.set_bad_frame_hooks(False)
+        # checks that ignore checksum, counter and quality can't be bad
+        if not valid:
+          rejected += 1
+          self.assertFalse(self.safety.get_controls_allowed())
+          self.assertFalse(self.safety.get_controls_allowed_lateral())
+    if rejected == 0:
+      raise unittest.SkipTest("no checksum, counter or quality checks in this mode")
+
+  # panda health reports MADS lateral through safety_controls_allowed_lateral()
+  def test_health_reports_lateral(self):
+    for enable_mads in (True, False):
+      with self.subTest(enable_mads=enable_mads):
+        self.safety.set_mads_params(enable_mads, False, False)
+        self.safety.set_controls_allowed(False)
+        self._rx(self._speed_msg(0))
+        self.assertFalse(self.safety.safety_controls_allowed_lateral())
+        self.safety.set_controls_allowed(True)
+        self._rx(self._speed_msg(0))
+        self.assertEqual(enable_mads, self.safety.safety_controls_allowed_lateral())
+
   def test_heartbeat_engaged_mads_check(self):
     for boolean in (True, False):
       # If boolean is True, the heartbeat is engaged and should remain engaged, otherwise it should disengage.

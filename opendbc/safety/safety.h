@@ -92,6 +92,7 @@ static bool is_msg_valid(int index) {
     if (!status->valid_checksum || !status->valid_quality_flag || (status->wrong_counters >= MAX_WRONG_COUNTERS)) {
       valid = false;
       safety.controls_allowed = false;
+      mads_exit_controls(MADS_DISENGAGE_REASON_RX_INVALID);
     }
   }
   return valid;
@@ -277,15 +278,14 @@ static void tick_copy(void) {
     uint32_t timestep = 1000000U / SAFETY_MAX(frequency, 1U);  // frequency < 10Hz is invalid below
     bool lagging = elapsed_time > SAFETY_MAX(timestep * MAX_MISSED_MSGS, 1000000U);
     status->lagging = lagging;
-    if (lagging) {
-      mads_exit_controls(MADS_DISENGAGE_REASON_LAG);
-    }
 
     // enforce minimum frequency for safety-relevant messages
     bool frequency_invalid = !safety_setup.current_safety_config.rx_checks[i].msg[status->index].ignore_frequency_check && (frequency < 10U);
     if (lagging || frequency_invalid || !is_msg_valid(i)) {
       rx_checks_invalid = true;
       safety.controls_allowed = false;
+      // MADS: same per-tick block for lateral
+      mads_exit_controls(lagging ? MADS_DISENGAGE_REASON_LAG : MADS_DISENGAGE_REASON_RX_INVALID);
     }
   }
 
