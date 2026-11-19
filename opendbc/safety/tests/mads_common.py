@@ -27,6 +27,41 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.safety.set_mads_params(False, False, False)
     self.safety.set_heartbeat_engaged_mads(True)
 
+  # ban-safety: brake always ends longitudinal and it never comes back on release, in every lateral brake mode
+  BRAKE_MODES = ((False, False), (True, False), (False, True))  # keep, disengage, pause
+
+  def test_ban_safety_brake_disengages_longitudinal(self):
+    for disengage, pause in self.BRAKE_MODES:
+      with self.subTest(disengage=disengage, pause=pause):
+        self.safety.set_mads_params(True, disengage, pause)
+        self._rx(self._user_brake_msg(False))
+        self.safety.set_controls_allowed(True)
+        self.safety.set_controls_allowed_lateral(True)
+
+        self._rx(self._user_brake_msg(True))
+        self.assertFalse(self.safety.get_controls_allowed())
+        self.assertFalse(self.safety.get_longitudinal_allowed())
+
+        for _ in range(3):
+          self._rx(self._user_brake_msg(False))
+          self._rx(self._speed_msg(0))
+          self.assertFalse(self.safety.get_controls_allowed())
+          self.assertFalse(self.safety.get_longitudinal_allowed())
+
+  def test_ban_safety_main_off_disengages_lateral(self):
+    try:
+      self._acc_state_msg(False)
+    except NotImplementedError:
+      raise unittest.SkipTest("no main cruise msg") from None
+    for disengage, pause in self.BRAKE_MODES:
+      with self.subTest(disengage=disengage, pause=pause):
+        self.safety.set_mads_params(True, disengage, pause)
+        self._rx(self._acc_state_msg(False))
+        self._rx(self._acc_state_msg(True))
+        self.assertTrue(self.safety.get_controls_allowed_lateral())
+        self._rx(self._acc_state_msg(False))
+        self.assertFalse(self.safety.get_controls_allowed_lateral())
+
   def test_heartbeat_engaged_mads_check(self):
     for boolean in (True, False):
       # If boolean is True, the heartbeat is engaged and should remain engaged, otherwise it should disengage.
