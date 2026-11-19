@@ -99,6 +99,7 @@ class CarInterfaceBase(ABC):
 
   DRIVABLE_GEARS: tuple[structs.CarState.GearShifter, ...] = ()
   mads_cs = None  # MADS button and main cruise, set by opendbc.sunnypilot.car.interfaces.setup_mads
+  fingerprints: dict[int, dict[int, int]] | None = None
 
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
