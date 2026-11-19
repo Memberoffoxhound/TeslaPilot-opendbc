@@ -1,4 +1,4 @@
-// Ported from sunnypilot (MIT), see LICENSE.sunnypilot.
+// Ported from sunnypilot, see LICENSE.sunnypilot.
 // MADS: lateral control allowed on its own, apart from cruise.
 #pragma once
 

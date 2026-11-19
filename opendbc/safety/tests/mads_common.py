@@ -1,4 +1,4 @@
-# Ported from sunnypilot (MIT), see LICENSE.sunnypilot.
+# Ported from sunnypilot, see LICENSE.sunnypilot.
 from opendbc.testing import parameterized
 import abc
 import unittest
@@ -250,14 +250,6 @@ class MadsSafetyTestBase(unittest.TestCase):
         self.assertTrue(self.safety.get_controls_allowed())
 
   def test_enable_control_allowed_with_mads_button_and_disable_with_main_cruise(self):
-    """Tests main cruise and MADS button state transitions.
-
-      Sequence:
-      1. Main cruise off -> on
-      2. MADS button engage
-      3. Main cruise off
-
-    """
     try:
       self._lkas_button_msg(False)
     except NotImplementedError as err:
@@ -283,15 +275,6 @@ class MadsSafetyTestBase(unittest.TestCase):
         self.assertFalse(self.safety.get_controls_allowed_lateral())
 
   def test_brake_disengage_with_control_request(self):
-    """Tests behavior when controls are requested while brake is engaged
-
-    Sequence:
-    1. Enable MADS with pause lateral on brake
-    2. Brake to pause lateral control
-    3. Set control request while braking
-    4. Release brake
-    5. Verify controls become allowed
-    """
     self.safety.set_mads_params(True, False, True)  # enable MADS with pause lateral on brake
 
     # Initial state
@@ -312,15 +295,6 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertTrue(self.safety.get_controls_allowed_lateral())
 
   def test_brake_disengage_with_acc_main_off(self):
-    """Tests behavior when ACC main is turned off while brake is engaged
-
-    Sequence:
-    1. Enable MADS with pause lateral on brake
-    2. Brake to pause lateral control
-    3. Turn ACC main off while braking
-    4. Release brake
-    5. Verify controls remain disengaged
-    """
     self.safety.set_mads_params(True, False, True)  # enable MADS with pause lateral on brake
 
     # Initial state - enable with ACC main
@@ -419,10 +393,6 @@ class MadsSafetyTestBase(unittest.TestCase):
                      "Button idle/release alone should not engage lateral control")
 
   def test_mads_params_individual_flags(self):
-    """Test that each MADS param flag is independently wired correctly.
-
-    Kills mutation mutants for ALT_EXP boundary values (1024/2048/4096).
-    """
     for enable, disengage, pause in [
       (False, False, False),
       (True, False, False),
@@ -491,8 +461,6 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertFalse(self.safety.get_longitudinal_allowed())
 
   def test_mads_lateral_only_controls_split(self):
-    """Verify lat/long control states are independent in MADS lateral-only mode.
-    When MADS lat is active but controls_allowed is off, only lateral should be active."""
     self.safety.set_mads_params(True, False, False)
     self.safety.set_controls_allowed(False)
 
@@ -567,8 +535,6 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertFalse(self.safety.get_controls_allowed())
 
   def test_heartbeat_agreement_disengage_on_brake(self):
-    """With disengage-on-brake, after brake the Python side sends enabled=False.
-    Verify no heartbeat mismatch since both sides agree lateral is off."""
     self.safety.set_mads_params(True, True, False)  # disengage lateral on brake
 
     self._rx(self._user_brake_msg(False))
@@ -592,8 +558,6 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertFalse(self.safety.get_controls_allowed_lateral())
 
   def test_heartbeat_agreement_pause_on_brake(self):
-    """With pause-on-brake, after brake the Python side sends enabled=True (paused is enabled).
-    Verify no heartbeat mismatch and re-enable on brake release."""
     self.safety.set_mads_params(True, False, True)  # pause lateral on brake
 
     self._rx(self._user_brake_msg(False))

@@ -225,7 +225,7 @@ bool get_honda_fwd_brake(void){
   return safety.honda_fwd_brake;
 }
 
-// MADS, ported from sunnypilot (MIT)
+// MADS, ported from sunnypilot, see LICENSE.sunnypilot
 // run on both copies so they stay equal
 #define MADS_BOTH(call) \
   do { \

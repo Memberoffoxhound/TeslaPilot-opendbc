@@ -387,7 +387,7 @@ class TestTeslaStockSafety(TestTeslaSafetyBase):
 
 
 class TestTeslaVehicleBusSafety(TestTeslaStockSafety):
-  # MADS screen button, ported from sunnypilot (MIT)
+  # MADS screen button, ported from sunnypilot, see LICENSE.sunnypilot
 
   def setUp(self):
     super().setUp()

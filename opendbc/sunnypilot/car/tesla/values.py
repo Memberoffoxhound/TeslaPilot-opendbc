@@ -1,4 +1,4 @@
-# Ported from sunnypilot (MIT), see LICENSE.sunnypilot.
+# Ported from sunnypilot, see LICENSE.sunnypilot.
 from enum import IntFlag
 
 

@@ -339,7 +339,7 @@ static safety_config tesla_init(uint16_t param) {
   // this is so that we don't fault if starting while these systems are active
   safety.tesla_autopark = true;
 
-  // MADS, ported from sunnypilot (MIT)
+  // MADS, ported from sunnypilot, see LICENSE.sunnypilot
   const uint16_t TESLA_PARAM_SP_VEHICLE_BUS = 1;
   const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_3_FINGER = 2;
   const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_4_FINGER = 4;

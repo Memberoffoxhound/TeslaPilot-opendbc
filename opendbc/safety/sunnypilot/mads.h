@@ -1,4 +1,4 @@
-// Ported from sunnypilot (MIT), see LICENSE.sunnypilot.
+// Ported from sunnypilot, see LICENSE.sunnypilot.
 // State lives in the safety copy so the redundant copies stay in sync.
 #pragma once
 
