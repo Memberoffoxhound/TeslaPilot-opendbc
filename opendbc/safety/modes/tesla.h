@@ -96,6 +96,13 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     safety.steering_disengage = (hands_on_level >= 3) || ((eac_status == 0) && (eac_error_code == 9));
   }
 
+  // MADS button: a set count of fingers on the screen (UI_status2, vehicle bus)
+  if (msg_matches(msg, 0x3DFU, 1U)) {
+    if (safety_setup.tesla_mads_screen_button_fingers != 0U) {
+      safety.mads_button_press = (msg->data[3] == safety_setup.tesla_mads_screen_button_fingers) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
+    }
+  }
+
   // Vehicle speed (DI_speed)
   if (msg_matches(msg, 0x257U, 0U)) {
     // Vehicle speed: ((val * 0.08) - 40) / MS_TO_KPH
@@ -165,7 +172,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
     bool tesla_stock_lkas_now = steering_control_type == 2;  // "LANE_KEEP_ASSIST"
 
     // Only consider rising edges while controls are not allowed
-    if (tesla_stock_lkas_now && !safety.tesla_stock_lkas_prev && !safety.controls_allowed) {
+    if (tesla_stock_lkas_now && !safety.tesla_stock_lkas_prev && !(safety.controls_allowed || safety.controls_allowed_lateral)) {
       safety.tesla_stock_lkas = true;
     }
     if (!tesla_stock_lkas_now) {
@@ -298,6 +305,17 @@ static bool tesla_fwd_hook(int bus_num, int addr) {
   return block_msg;
 }
 
+#define TESLA_COMMON_RX_CHECKS \
+  {.msg = {{0x2b9, 2, 8, 25U, .max_counter = 7U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* DAS_control */ \
+  {.msg = {{0x488, 2, 4, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* DAS_steeringControl */ \
+  {.msg = {{0x257, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* DI_speed (speed in kph) */ \
+  {.msg = {{0x155, 0, 8, 50U, .max_counter = 15U}, { 0 }, { 0 }}},  /* ESP_B (2nd speed in kph) */ \
+  {.msg = {{0x370, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* EPAS3S_sysStatus (steering angle) */ \
+  {.msg = {{0x118, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* DI_systemStatus (gas pedal) */ \
+  {.msg = {{0x145, 0, 8, 50U, .max_counter = 15U}, { 0 }, { 0 }}},  /* ESP_status (brakes) */ \
+  {.msg = {{0x286, 0, 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* DI_state (acc state) */ \
+  {.msg = {{0x311, 0, 7, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* UI_warning (blinkers, buckle switch & doors) */ \
+
 static safety_config tesla_init(uint16_t param) {
   static const CanMsg TESLA_M3_Y_TX_MSGS[] = {
     {0x488, 0, 4, .check_relay = true, .disable_static_blocking = true},   // DAS_steeringControl
@@ -321,23 +339,42 @@ static safety_config tesla_init(uint16_t param) {
   // this is so that we don't fault if starting while these systems are active
   safety.tesla_autopark = true;
 
+  // MADS, ported from sunnypilot (MIT)
+  const uint16_t TESLA_PARAM_SP_VEHICLE_BUS = 1;
+  const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_3_FINGER = 2;
+  const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_4_FINGER = 4;
+  const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_5_FINGER = 8;
+  safety_setup.tesla_has_vehicle_bus = GET_FLAG(safety_setup.current_safety_param_sp, TESLA_PARAM_SP_VEHICLE_BUS);
+  if (GET_FLAG(safety_setup.current_safety_param_sp, TESLA_PARAM_SP_MADS_SCREEN_BUTTON_3_FINGER)) {
+    safety_setup.tesla_mads_screen_button_fingers = 3U;
+  } else if (GET_FLAG(safety_setup.current_safety_param_sp, TESLA_PARAM_SP_MADS_SCREEN_BUTTON_4_FINGER)) {
+    safety_setup.tesla_mads_screen_button_fingers = 4U;
+  } else if (GET_FLAG(safety_setup.current_safety_param_sp, TESLA_PARAM_SP_MADS_SCREEN_BUTTON_5_FINGER)) {
+    safety_setup.tesla_mads_screen_button_fingers = 5U;
+  } else {
+    safety_setup.tesla_mads_screen_button_fingers = 0U;
+  }
+
   static const RxCheck tesla_model3_y_rx_checks[] = {
-    {.msg = {{0x2b9, 2, 8, 25U, .max_counter = 7U, .ignore_quality_flag = true}, { 0 }, { 0 }}},    // DAS_control
-    {.msg = {{0x488, 2, 4, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DAS_steeringControl
-    {.msg = {{0x257, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DI_speed (speed in kph)
-    {.msg = {{0x155, 0, 8, 50U, .max_counter = 15U}, { 0 }, { 0 }}},                                // ESP_B (2nd speed in kph)
-    {.msg = {{0x370, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS3S_sysStatus (steering angle)
-    {.msg = {{0x118, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // DI_systemStatus (gas pedal)
-    {.msg = {{0x145, 0, 8, 50U, .max_counter = 15U}, { 0 }, { 0 }}},                                // ESP_status (brakes)
-    {.msg = {{0x286, 0, 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // DI_state (acc state)
-    {.msg = {{0x311, 0, 7, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // UI_warning (blinkers, buckle switch & doors)
+    TESLA_COMMON_RX_CHECKS
+  };
+
+  // only with MADS on, so the stock rx checks are unchanged when it is off
+  static const RxCheck tesla_model3_y_vehicle_bus_rx_checks[] = {
+    TESLA_COMMON_RX_CHECKS
+    {.msg = {{0x3DF, 1, 8, 2U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .ignore_frequency_check = true}, { 0 }, { 0 }}},  // UI_status2
   };
 
   safety_config ret;
   if (safety_setup.tesla_longitudinal) {
-    ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_LONG_TX_MSGS);
+    SET_TX_MSGS(TESLA_M3_Y_LONG_TX_MSGS, ret);
   } else {
-    ret = BUILD_SAFETY_CFG(tesla_model3_y_rx_checks, TESLA_M3_Y_TX_MSGS);
+    SET_TX_MSGS(TESLA_M3_Y_TX_MSGS, ret);
+  }
+  if (safety_setup.tesla_has_vehicle_bus && safety_setup.mads_system_enabled) {
+    SET_RX_CHECKS(tesla_model3_y_vehicle_bus_rx_checks, ret);
+  } else {
+    SET_RX_CHECKS(tesla_model3_y_rx_checks, ret);
   }
   return ret;
 }

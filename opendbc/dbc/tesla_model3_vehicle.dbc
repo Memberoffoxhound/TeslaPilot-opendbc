@@ -236,6 +236,20 @@ BO_ 1013 ID3F5VCFRONT_lighting: 8 VEH
  SG_ VCFRONT_indicatorRightRequest : 2|2@1+ (1,0) [0|2] ""  Receiver
  SG_ VCFRONT_indicatorLeftRequest : 0|2@1+ (1,0) [0|2] ""  Receiver
 
+BO_ 991 UI_status2: 8 VEH
+ SG_ UI_mobileAppStepCount : 0|16@1+ (1,0) [0|65535] ""  VEH
+ SG_ UI_userRequestSnapshot : 16|1@1+ (1,0) [0|1] ""  VEH
+ SG_ UI_touchDetected : 17|1@1+ (1,0) [0|1] ""  VEH
+ SG_ UI_validDeviceForEUSummon : 18|1@1+ (1,0) [0|1] ""  VEH
+ SG_ UI_locatedAtHome : 19|1@1+ (1,0) [0|1] ""  VEH
+ SG_ UI_locatedAtWork : 20|1@1+ (1,0) [0|1] ""  VEH
+ SG_ UI_locatedAtFavorite : 21|1@1+ (1,0) [0|1] ""  VEH
+ SG_ UI_displayInDarkMode : 22|1@1+ (1,0) [0|1] ""  VEH
+ SG_ UI_userActivity : 23|1@1+ (1,0) [0|1] ""  VEH
+ SG_ UI_activeTouchPoints : 24|8@1+ (1,0) [0|255] ""  VEH
+ SG_ UI_linkState : 32|2@1+ (1,0) [0|3] ""  VEH
+ SG_ UI_sentryModeState : 34|3@1+ (1,0) [0|7] ""  VEH
+
 VAL_ 568 SpdCtrlLvr_Stat 32 "DN_1ST" 16 "UP_1ST" 8 "DN_2ND" 4 "UP_2ND" 2 "RWD" 1 "FWD" 0 "IDLE" ;
 VAL_ 568 DTR_Dist_Rq 255 "SNA" 200 "ACC_DIST_7" 166 "ACC_DIST_6" 133 "ACC_DIST_5" 100 "ACC_DIST_4" 66 "ACC_DIST_3" 33 "ACC_DIST_2" 0 "ACC_DIST_1" ;
 VAL_ 568 TurnIndLvr_Stat 3 "SNA" 2 "RIGHT" 1 "LEFT" 0 "IDLE" ;

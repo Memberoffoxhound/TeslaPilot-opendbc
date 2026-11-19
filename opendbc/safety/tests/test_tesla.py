@@ -3,12 +3,14 @@ import unittest
 import numpy as np
 
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
-from opendbc.car.tesla.values import CarControllerParams, TeslaSafetyFlags
+from opendbc.car.tesla.values import CANBUS, CarControllerParams, TeslaSafetyFlags
+from opendbc.sunnypilot.car.tesla.values import TeslaSafetyFlagsSP
 from opendbc.car.tesla.carcontroller import get_safety_CP
 from opendbc.car.structs import CarParams
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.can import CANDefine
 import opendbc.safety.tests.common as common
+from opendbc.safety.tests.common import CANPackerSafety
 from opendbc.safety.tests.common import MAX_WRONG_COUNTERS, away_round, round_speed, speeds_within_delta
 
 MSG_DAS_steeringControl = 0x488
@@ -382,6 +384,78 @@ class TestTeslaStockSafety(TestTeslaSafetyBase):
     self.assertEqual(1, self._rx(aeb_msg_cam))
     self.assertEqual(0, self.safety.safety_fwd_hook(2, aeb_msg_cam.addr))
     self.assertFalse(self._tx(no_aeb_msg))
+
+
+class TestTeslaVehicleBusSafety(TestTeslaStockSafety):
+  # MADS screen button, ported from sunnypilot (MIT)
+
+  def setUp(self):
+    super().setUp()
+    self.packer_vehicle = CANPackerSafety("tesla_model3_vehicle")
+    self._set_mads_screen_button_config(TeslaSafetyFlagsSP.MADS_SCREEN_BUTTON_3_FINGER)
+
+  def _lkas_button_msg(self, enabled):
+    return self._touch_points_msg(3 if enabled else 0)
+
+  def _reset_safety_hooks(self):
+    self.safety.set_current_safety_param_sp(self.param_sp)
+    self.safety.set_mads_params(True, False, False)
+    super()._reset_safety_hooks()
+
+  def test_rx_lagging(self):
+    # the 2 Hz screen button check lags after 10 missed messages (5 s), the rest after 1 s
+    n = self.safety.get_rx_checks_len()
+    for stale in range(n):
+      lag_us = 5000000 if stale == n - 1 else 1000000
+      for age, allowed in ((lag_us, True), (lag_us + 1, False)):
+        with self.subTest(stale=stale, age=age):
+          self._reset_safety_hooks()
+          self.safety.set_timer(2 * lag_us)
+          self.safety.set_rx_checks_received(stale, age)
+          self.safety.set_controls_allowed(True)
+          self.safety.safety_tick()
+          self.assertEqual(allowed, self.safety.get_controls_allowed())
+
+  def _touch_points_msg(self, touch_points):
+    return self.packer_vehicle.make_can_msg_safety("UI_status2", CANBUS.vehicle, {"UI_activeTouchPoints": touch_points})
+
+  def _set_mads_screen_button_config(self, finger_flag):
+    param_sp = TeslaSafetyFlagsSP.HAS_VEHICLE_BUS
+    if finger_flag is not None:
+      param_sp |= finger_flag
+    self.param_sp = param_sp
+    self.safety.set_current_safety_param_sp(param_sp)
+    self.safety.set_mads_params(True, False, False)
+    self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, 0)
+    self.safety.init_tests()
+
+  def test_mads_screen_button_finger_count_match(self):
+    configs = [
+      (TeslaSafetyFlagsSP.MADS_SCREEN_BUTTON_3_FINGER, 3),
+      (TeslaSafetyFlagsSP.MADS_SCREEN_BUTTON_4_FINGER, 4),
+      (TeslaSafetyFlagsSP.MADS_SCREEN_BUTTON_5_FINGER, 5),
+    ]
+    for config_flag, config_count in configs:
+      for actual in (0, 3, 4, 5):
+        with self.subTest(configured=config_count, actual=actual):
+          self._set_mads_screen_button_config(config_flag)
+          self._rx(self._touch_points_msg(actual))
+          self.assertEqual(1 if actual == config_count else 0, self.safety.get_mads_button_press())
+
+  def test_mads_screen_button_disabled(self):
+    self._set_mads_screen_button_config(None)
+    for actual in (0, 3, 4, 5):
+      with self.subTest(actual=actual):
+        self._rx(self._touch_points_msg(actual))
+        self.assertEqual(-1, self.safety.get_mads_button_press())
+
+  def test_vehicle_bus_rx_check_only_with_mads(self):
+    for enabled in (True, False):
+      with self.subTest(enabled=enabled):
+        self.safety.set_current_safety_param_sp(TeslaSafetyFlagsSP.HAS_VEHICLE_BUS)
+        self.safety.set_mads_params(enabled, False, False)
+        self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, 0)
+        self.assertEqual(self.safety.get_rx_checks_len(), 10 if enabled else 9)
 
 
 class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
