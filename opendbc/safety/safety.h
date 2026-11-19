@@ -383,6 +383,7 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
     .heartbeat_engaged_mads_mismatches = safety.heartbeat_engaged_mads_mismatches,
   };
   mads_state_init();
+  safety_setup.mads_force_disengage_on_brake = false;
 
   safety_config cfg = {0};
 

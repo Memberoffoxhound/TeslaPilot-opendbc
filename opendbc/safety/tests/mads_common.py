@@ -27,6 +27,10 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.safety.set_mads_params(False, False, False)
     self.safety.set_heartbeat_engaged_mads(True)
 
+  def _skip_if_brake_mode_forced(self):
+    if self.safety.get_mads_force_disengage_on_brake():
+      raise unittest.SkipTest("this safety mode always ends lateral on brake")
+
   # ban-safety: brake always ends longitudinal and it never comes back on release, in every lateral brake mode
   BRAKE_MODES = ((False, False), (True, False), (False, True))  # keep, disengage, pause
 
@@ -228,6 +232,7 @@ class MadsSafetyTestBase(unittest.TestCase):
             self.assertEqual(enable_mads and pause_lateral_on_brake, self.safety.get_pause_lateral_on_brake())
 
   def test_pause_lateral_on_brake(self):
+    self._skip_if_brake_mode_forced()
     self.safety.set_mads_params(True, False, True)
 
     self._rx(self._user_brake_msg(False))
@@ -242,6 +247,7 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertTrue(self.safety.get_controls_allowed_lateral())
 
   def test_no_pause_lateral_on_brake(self):
+    self._skip_if_brake_mode_forced()
     self.safety.set_mads_params(True, False, False)
 
     self._rx(self._user_brake_msg(False))
@@ -253,6 +259,7 @@ class MadsSafetyTestBase(unittest.TestCase):
 
   @parameterized("engage_method", ["mads_button", "acc_main_on"])
   def test_engage_with_brake_pressed(self, engage_method):
+    self._skip_if_brake_mode_forced()
     if engage_method == "mads_button":
       try:
         self._lkas_button_msg(False)
@@ -290,6 +297,7 @@ class MadsSafetyTestBase(unittest.TestCase):
                 self.assertEqual(enable_mads and not pause_lateral_on_brake, self.safety.get_controls_allowed_lateral())
 
   def test_pause_lateral_on_brake_with_pressed_and_released(self):
+    self._skip_if_brake_mode_forced()
     for enable_mads in (True, False):
       with self.subTest("enable_mads", enable_mads=enable_mads):
         for pause_lateral_on_brake in (True, False):
@@ -418,6 +426,7 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertFalse(self.safety.get_controls_allowed_lateral())
 
   def test_disengage_on_brake(self):
+    self._skip_if_brake_mode_forced()
     for disengage_on_brake in (True, False):
       self.safety.set_mads_params(True, disengage_on_brake, False)
 
@@ -649,6 +658,7 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertFalse(self.safety.get_controls_allowed_lateral())
 
   def test_heartbeat_agreement_pause_on_brake(self):
+    self._skip_if_brake_mode_forced()
     self.safety.set_mads_params(True, False, True)  # pause lateral on brake
 
     self._rx(self._user_brake_msg(False))

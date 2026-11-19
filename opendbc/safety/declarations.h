@@ -381,6 +381,7 @@ typedef struct {
   bool mads_system_enabled;
   bool mads_disengage_lateral_on_brake;
   bool mads_pause_lateral_on_brake;
+  bool mads_force_disengage_on_brake;  // set by a safety mode, e.g. Tesla
 
   ChryslerPlatform chrysler_platform;
 

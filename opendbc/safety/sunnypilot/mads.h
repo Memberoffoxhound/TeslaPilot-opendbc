@@ -68,13 +68,16 @@ static void m_update_control_state(void) {
     allowed = false;
   }
 
-  if (safety_setup.mads_disengage_lateral_on_brake && (m->braking.transition == MADS_EDGE_RISING)) {
+  const bool disengage_on_brake = safety_setup.mads_disengage_lateral_on_brake || safety_setup.mads_force_disengage_on_brake;
+  const bool pause_on_brake = safety_setup.mads_pause_lateral_on_brake && !safety_setup.mads_force_disengage_on_brake;
+
+  if (disengage_on_brake && (m->braking.transition == MADS_EDGE_RISING)) {
     mads_exit_controls(MADS_DISENGAGE_REASON_BRAKE);
     allowed = false;
   }
 
   // pause on brake, resume on release if brake was the only reason
-  if (allowed && safety_setup.mads_pause_lateral_on_brake) {
+  if (allowed && pause_on_brake) {
     if (m->braking.transition == MADS_EDGE_RISING) {
       mads_exit_controls(MADS_DISENGAGE_REASON_BRAKE);
       allowed = false;

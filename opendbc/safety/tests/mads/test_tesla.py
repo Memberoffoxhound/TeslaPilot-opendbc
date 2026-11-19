@@ -116,6 +116,24 @@ class TestTeslaMadsCancelSafety(t.TestTeslaStockSafety):
     self.assertFalse(self.safety.get_controls_allowed())
     self.assertFalse(self.safety.get_controls_allowed_lateral())
 
+  def test_brake_ends_lateral_in_every_mode(self):
+    # the panda forces disengage on Tesla, even if openpilot asks for keep or pause
+    for disengage, pause in ((False, False), (False, True), (True, False)):
+      with self.subTest(disengage=disengage, pause=pause):
+        self._engage(True, disengage)
+        self.safety.set_mads_params(True, disengage, pause)
+        self.safety.set_controls_allowed_lateral(True)
+        self._rx(self._user_brake_msg(True))
+        self.assertFalse(self.safety.get_controls_allowed_lateral())
+        for _ in range(3):
+          self._rx(self._user_brake_msg(False))
+        self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+  def test_forced_brake_mode_cleared_on_mode_change(self):
+    self.assertTrue(self.safety.get_mads_force_disengage_on_brake())
+    self.safety.set_safety_hooks(CarParams.SafetyModel.toyota, 0)
+    self.assertFalse(self.safety.get_mads_force_disengage_on_brake())
+
 
 
 def _corrupt(byte):

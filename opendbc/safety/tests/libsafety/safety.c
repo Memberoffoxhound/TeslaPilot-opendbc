@@ -394,6 +394,10 @@ void set_controls_allowed_lateral(bool c){
   SAFETY_SET(controls_allowed_lateral, c);
 }
 
+bool get_mads_force_disengage_on_brake(void){
+  return safety_setup.mads_force_disengage_on_brake;
+}
+
 bool get_mads_acc_main(void){
   return safety.mads.acc_main.current;
 }
