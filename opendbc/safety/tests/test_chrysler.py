@@ -4,6 +4,7 @@ import unittest
 from opendbc.car.chrysler.values import ChryslerSafetyFlags
 from opendbc.car.structs import CarParams
 import opendbc.safety.tests.common as common
+from opendbc.safety.tests.mads_common import MadsRxChecksMixin
 
 
 class TestChryslerSafety(common.CarSafetyTest, common.MotorTorqueSteeringSafetyTest):
@@ -110,6 +111,37 @@ class TestChryslerRamHDSafety(TestChryslerSafety):
   def _speed_msg(self, speed):
     values = {"Vehicle_Speed": speed}
     return self.packer.make_can_msg_safety("ESP_8", 0, values)
+
+
+def _bit_msg(addr, bit, on):
+  dat = bytearray(8)
+  if on:
+    dat[bit // 8] |= 1 << (bit % 8)
+  return common.make_msg(0, addr, 8, bytes(dat))
+
+
+class ChryslerMadsMixin(MadsRxChecksMixin):
+  # MADS button and main cruise, ported from sunnypilot, see LICENSE.sunnypilot
+  MADS_LOW_RATE_LAG_US = {5: 10000000}  # 1 Hz button check
+
+  def _acc_state_msg(self, enabled):
+    return self.packer.make_can_msg_safety("DAS_3", self.DAS_BUS, {"ACC_AVAILABLE": enabled})
+
+
+class TestChryslerMadsSafety(ChryslerMadsMixin, TestChryslerSafety):
+
+  def _lkas_button_msg(self, enabled):
+    return _bit_msg(0x330, 53, enabled)
+
+
+class TestChryslerRamDTMadsSafety(ChryslerMadsMixin, TestChryslerRamDTSafety):
+  def _lkas_button_msg(self, enabled):
+    return _bit_msg(0x28A, 57, enabled)
+
+
+class TestChryslerRamHDMadsSafety(ChryslerMadsMixin, TestChryslerRamHDSafety):
+  def _lkas_button_msg(self, enabled):
+    return _bit_msg(0x28A, 57, enabled)
 
 
 if __name__ == "__main__":
