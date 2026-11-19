@@ -83,9 +83,12 @@ static void hyundai_canfd_rx_hook(const CANPacket_t *msg) {
     if (msg_matches(msg, 0x1cfU, pt_bus)) {
       cruise_button = msg->data[2] & 0x7U;
       main_button = GET_BIT(msg, 19U);
+      // MADS button, ported from sunnypilot, see LICENSE.sunnypilot
+      safety.mads_button_press = GET_BIT(msg, 23U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
     } else {
       cruise_button = (msg->data[4] >> 4) & 0x7U;
       main_button = GET_BIT(msg, 34U);
+      safety.mads_button_press = GET_BIT(msg, 39U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
     }
     hyundai_common_cruise_buttons_check(cruise_button, main_button);
   }
@@ -125,7 +128,10 @@ static void hyundai_canfd_rx_hook(const CANPacket_t *msg) {
     int cruise_status = ((msg->data[8] >> 4) & 0x7U);
     bool cruise_engaged = (cruise_status == 1) || (cruise_status == 2);
     hyundai_common_cruise_state_check(cruise_engaged);
+    safety.acc_main_on = GET_BIT(msg, 66U);  // MADS main cruise
   }
+
+  hyundai_common_reset_acc_main_on_mismatches();
 }
 
 static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
@@ -203,6 +209,10 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
     if (violation) {
       tx = false;
     }
+
+    // MADS: track the main cruise state openpilot sends
+    safety.hyundai_acc_main_on_tx = GET_BIT(msg, 66U);
+    hyundai_common_acc_main_on_sync();
   }
 
   return tx;
