@@ -602,3 +602,47 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertFalse(self.safety.get_enable_mads())
     self.assertFalse(self.safety.get_disengage_lateral_on_brake())
     self.assertFalse(self.safety.get_pause_lateral_on_brake())
+
+
+class MadsRxChecksMixin:
+  # Builds the safety config with MADS on, so the MADS-only rx checks are present
+  MADS_PARAM_SP = 0
+  MADS_LOW_RATE_LAG_US: dict[int, int] = {}  # rx check index -> lag time, for button msgs under 10 Hz
+
+  def _reset_safety_hooks(self):
+    enabled = self.safety.get_enable_mads()
+    disengage = self.safety.get_disengage_lateral_on_brake()
+    pause = self.safety.get_pause_lateral_on_brake()
+    self.safety.set_current_safety_param_sp(self.MADS_PARAM_SP)
+    self.safety.set_mads_params(True, False, False)
+    super()._reset_safety_hooks()
+    self.safety.set_mads_params(enabled, disengage, pause)
+
+  def setUp(self):
+    super().setUp()
+    self._reset_safety_hooks()
+    self.safety.init_tests()
+
+  def test_mads_rx_checks_only_with_mads(self):
+    self.safety.set_current_safety_param_sp(self.MADS_PARAM_SP)
+    self.safety.set_mads_params(True, False, False)
+    MadsRxChecksMixin._reset_hooks_raw(self)
+    mads_len = self.safety.get_rx_checks_len()
+    self.safety.set_mads_params(False, False, False)
+    MadsRxChecksMixin._reset_hooks_raw(self)
+    self.assertGreater(mads_len, self.safety.get_rx_checks_len())
+
+  def _reset_hooks_raw(self):
+    self.safety.set_safety_hooks(self.safety.get_current_safety_mode(), self.safety.get_current_safety_param())
+
+  def test_rx_lagging(self):
+    for stale in range(self.safety.get_rx_checks_len()):
+      lag_us = self.MADS_LOW_RATE_LAG_US.get(stale, 1000000)
+      for age, allowed in ((lag_us, True), (lag_us + 1, False)):
+        with self.subTest(stale=stale, age=age):
+          self._reset_safety_hooks()
+          self.safety.set_timer(2 * lag_us)
+          self.safety.set_rx_checks_received(stale, age)
+          self.safety.set_controls_allowed(True)
+          self.safety.safety_tick()
+          self.assertEqual(allowed, self.safety.get_controls_allowed())

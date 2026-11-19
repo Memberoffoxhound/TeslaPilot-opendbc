@@ -4,6 +4,7 @@ import random
 import unittest
 
 import opendbc.safety.tests.common as common
+from opendbc.safety.tests.mads_common import MadsRxChecksMixin
 from opendbc.car.lateral import MAX_LATERAL_ACCEL, MAX_LATERAL_JERK
 from opendbc.car.ford.values import FordSafetyFlags
 from opendbc.car.structs import CarParams
@@ -527,3 +528,13 @@ class TestFordCANFDLongitudinalSafety(TestFordLongitudinalSafetyBase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestFordMadsSafety(MadsRxChecksMixin, TestFordCANFDStockSafety):
+  # MADS button and main cruise, ported from sunnypilot, see LICENSE.sunnypilot
+
+  def _lkas_button_msg(self, enabled):
+    return self.packer.make_can_msg_safety("Steering_Data_FD1", 0, {"TjaButtnOnOffPress": 1 if enabled else 0})
+
+  def _acc_state_msg(self, enabled):
+    return self.packer.make_can_msg_safety("EngBrakeData", 0, {"CcStat_D_Actl": 3 if enabled else 0})
