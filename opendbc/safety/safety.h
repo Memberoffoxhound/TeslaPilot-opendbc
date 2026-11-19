@@ -4,6 +4,7 @@
 #include "opendbc/safety/lateral.h"
 #include "opendbc/safety/longitudinal.h"
 #include "opendbc/safety/declarations.h"
+#include "opendbc/safety/sunnypilot/mads.h"
 #include "opendbc/safety/can.h"
 
 // all the safety modes
@@ -179,6 +180,8 @@ static bool rx_hook_copy(const CANPacket_t *msg) {
   // Handles gas, brake, and regen paddle
   generic_rx_checks();
 
+  mads_state_update(safety.vehicle_moving, safety.acc_main_on, safety.controls_allowed, safety.brake_pressed || safety.regen_braking, safety.steering_disengage);
+
   // the relay malfunction hook runs on all incoming rx messages.
   // check all applicable tx msgs for liveness on sending bus.
   // used to detect a relay malfunction or control messages from disabled ECUs like the radar
@@ -274,9 +277,12 @@ static void tick_copy(void) {
     uint32_t timestep = 1000000U / SAFETY_MAX(frequency, 1U);  // frequency < 10Hz is invalid below
     bool lagging = elapsed_time > SAFETY_MAX(timestep * MAX_MISSED_MSGS, 1000000U);
     status->lagging = lagging;
+    if (lagging) {
+      mads_exit_controls(MADS_DISENGAGE_REASON_LAG);
+    }
 
     // enforce minimum frequency for safety-relevant messages
-    bool frequency_invalid = frequency < 10U;
+    bool frequency_invalid = !safety_setup.current_safety_config.rx_checks[i].msg[status->index].ignore_frequency_check && (frequency < 10U);
     if (lagging || frequency_invalid || !is_msg_valid(i)) {
       rx_checks_invalid = true;
       safety.controls_allowed = false;
@@ -296,6 +302,7 @@ static void heartbeat_check_copy(void) {
   } else {
     safety.heartbeat_engaged_mismatches = 0U;
   }
+  mads_heartbeat_engaged_check();
 }
 
 static void relay_malfunction_set(void) {
@@ -372,7 +379,10 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
   safety = (SafetyState){
     .heartbeat_engaged = safety.heartbeat_engaged,
     .heartbeat_engaged_mismatches = safety.heartbeat_engaged_mismatches,
+    .heartbeat_engaged_mads = safety.heartbeat_engaged_mads,
+    .heartbeat_engaged_mads_mismatches = safety.heartbeat_engaged_mads_mismatches,
   };
+  mads_state_init();
 
   safety_config cfg = {0};
 
@@ -445,8 +455,26 @@ void safety_heartbeat(bool engaged) {
 }
 
 void safety_alternative_experience(int alt_exp) {
-  safety_a.setup.alternative_experience = alt_exp;
-  safety_b.setup.alternative_experience = alt_exp;
+  current_copy = &safety_b;
+  safety_setup.alternative_experience = alt_exp;
+  mads_set_alternative_experience(alt_exp);
+  current_copy = &safety_a;
+  safety_setup.alternative_experience = alt_exp;
+  mads_set_alternative_experience(alt_exp);
+}
+
+void safety_heartbeat_mads(bool engaged) {
+  safety_a.state.heartbeat_engaged_mads = engaged;
+  safety_b.state.heartbeat_engaged_mads = engaged;
+}
+
+void safety_param_sp(uint16_t param_sp) {
+  safety_a.setup.current_safety_param_sp = param_sp;
+  safety_b.setup.current_safety_param_sp = param_sp;
+}
+
+bool safety_controls_allowed_lateral(void) {
+  return safety_a.state.controls_allowed_lateral;
 }
 
 void safety_heartbeat_check(void) {

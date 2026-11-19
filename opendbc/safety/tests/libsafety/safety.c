@@ -225,9 +225,120 @@ bool get_honda_fwd_brake(void){
   return safety.honda_fwd_brake;
 }
 
+// MADS, ported from sunnypilot (MIT)
+// run on both copies so they stay equal
+#define MADS_BOTH(call) \
+  do { \
+    current_copy = &safety_b; \
+    call; \
+    current_copy = &safety_a; \
+    call; \
+  } while (0)
+
+void mads_apply_alternative_experience(int mode){
+  MADS_BOTH(mads_set_alternative_experience(mode));
+}
+
+void tick_mads_state(bool vm, bool acc_main, bool op_allowed, bool braking, bool steering_disengage){
+  MADS_BOTH(mads_state_update(vm, acc_main, op_allowed, braking, steering_disengage));
+}
+
+void mads_heartbeat_engaged_check_both(void){
+  MADS_BOTH(mads_heartbeat_engaged_check());
+}
+
+bool get_controls_allowed_lateral(void){
+  return safety.controls_allowed_lateral;
+}
+
+bool get_controls_requested_lateral(void){
+  return safety.mads.controls_requested_lateral;
+}
+
+bool get_enable_mads(void){
+  return safety_setup.mads_system_enabled;
+}
+
+bool get_disengage_lateral_on_brake(void){
+  return safety_setup.mads_disengage_lateral_on_brake;
+}
+
+bool get_pause_lateral_on_brake(void){
+  return safety_setup.mads_pause_lateral_on_brake;
+}
+
+void set_acc_main_on(bool c){
+  SAFETY_SET(acc_main_on, c);
+}
+
+void set_current_safety_param_sp(uint16_t param){
+  safety_param_sp(param);
+}
+
+uint16_t get_current_safety_param_sp(void){
+  return safety_setup.current_safety_param_sp;
+}
+
+void set_mads_button_press(int c){
+  SAFETY_SET(mads_button_press, (ButtonState)c);
+}
+
+int get_mads_button_press(void){
+  return safety.mads_button_press;
+}
+
+void set_controls_allowed_lateral(bool c){
+  SAFETY_SET(controls_allowed_lateral, c);
+}
+
+bool get_mads_acc_main(void){
+  return safety.mads.acc_main.current;
+}
+
+int mads_get_current_disengage_reason(void){
+  return safety.mads.active_reason;
+}
+
+void mads_set_current_disengage_reason(int reason){
+  SAFETY_SET(mads.active_reason, reason);
+}
+
+void set_controls_requested_lateral(bool c){
+  SAFETY_SET(mads.controls_requested_lateral, c);
+}
+
+void set_mads_params(bool enable_mads, bool disengage_lateral_on_brake, bool pause_lateral_on_brake){
+  int mode = safety_setup.alternative_experience & ~(ALT_EXP_ENABLE_MADS | ALT_EXP_MADS_DISENGAGE_LATERAL_ON_BRAKE | ALT_EXP_MADS_PAUSE_LATERAL_ON_BRAKE);
+  if (enable_mads) {
+    mode |= ALT_EXP_ENABLE_MADS;
+    if (disengage_lateral_on_brake) {
+      mode |= ALT_EXP_MADS_DISENGAGE_LATERAL_ON_BRAKE;
+    } else if (pause_lateral_on_brake) {
+      mode |= ALT_EXP_MADS_PAUSE_LATERAL_ON_BRAKE;
+    } else {
+    }
+  }
+  safety_alternative_experience(mode);
+}
+
+void set_heartbeat_engaged_mads(bool c){
+  safety_heartbeat_mads(c);
+}
+
+void set_steering_disengage(bool c){
+  SAFETY_SET(steering_disengage, c);
+}
+
+uint32_t get_hyundai_acc_main_on_mismatches(void){
+  return safety.hyundai_acc_main_on_mismatches;
+}
+
 void init_tests(void){
   SAFETY_SET(safety_mode_cnt, 2U);  // avoid ignoring relay_malfunction logic
   safety_alternative_experience(0);
+  safety_param_sp(0);
+  safety_heartbeat_mads(false);
+  SAFETY_SET(heartbeat_engaged_mads_mismatches, 0U);
   set_timer(0);
   timer_step = 0;
   SAFETY_SET(ts_steer_req_mismatch_last, 0);
