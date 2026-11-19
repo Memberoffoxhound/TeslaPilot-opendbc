@@ -650,3 +650,20 @@ class MadsRxChecksMixin:
   def test_tx_hook_on_wrong_safety_mode(self):
     # same TX set as the base test class, which covers this
     pass
+
+  def test_mads_acc_main_from_can(self):
+    try:
+      self._acc_state_msg(True)
+    except NotImplementedError:
+      raise unittest.SkipTest("no main cruise msg") from None
+    for main_on in (True, False, True):
+      self._rx(self._acc_state_msg(main_on))
+      self.assertEqual(main_on, self.safety.get_acc_main_on())
+
+  def test_mads_button_from_can(self):
+    try:
+      self._lkas_button_msg(True)
+    except NotImplementedError:
+      raise unittest.SkipTest("no MADS button msg") from None
+    self._rx(self._lkas_button_msg(True))
+    self.assertEqual(1, self.safety.get_mads_button_press())
