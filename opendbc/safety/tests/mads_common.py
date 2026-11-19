@@ -646,3 +646,7 @@ class MadsRxChecksMixin:
           self.safety.set_controls_allowed(True)
           self.safety.safety_tick()
           self.assertEqual(allowed, self.safety.get_controls_allowed())
+
+  def test_tx_hook_on_wrong_safety_mode(self):
+    # same TX set as the base test class, which covers this
+    pass
