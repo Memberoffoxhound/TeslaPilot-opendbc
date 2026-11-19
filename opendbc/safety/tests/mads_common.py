@@ -705,7 +705,18 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertFalse(self.safety.get_pause_lateral_on_brake())
 
 
-class MadsRxChecksMixin:
+class MadsParamSpResetMixin:
+  # param_sp outlives set_safety_hooks, so a MADS car flag must not leak into the next test
+  def setUp(self):
+    libsafety_py.libsafety.set_current_safety_param_sp(0)
+    super().setUp()
+
+  def tearDown(self):
+    libsafety_py.libsafety.set_current_safety_param_sp(0)
+    super().tearDown()
+
+
+class MadsRxChecksMixin(MadsParamSpResetMixin):
   # Builds the safety config with MADS on, so the MADS-only rx checks are present
   MADS_PARAM_SP = 0
   MADS_LOW_RATE_LAG_US: dict[int, int] = {}  # rx check index -> lag time, for button msgs under 10 Hz
@@ -744,6 +755,7 @@ class MadsRxChecksMixin:
     self.safety.set_safety_hooks(self.safety.get_current_safety_mode(), self.safety.get_current_safety_param())
 
   def test_rx_lagging(self):
+    self.assertGreater(self.safety.get_rx_checks_len(), 0)
     for stale in range(self.safety.get_rx_checks_len()):
       lag_us = self.MADS_LOW_RATE_LAG_US.get(stale, 1000000)
       for age, allowed in ((lag_us, True), (lag_us + 1, False)):
@@ -751,6 +763,7 @@ class MadsRxChecksMixin:
           self._reset_safety_hooks()
           self.safety.set_timer(2 * lag_us)
           self.safety.set_rx_checks_received(stale, age)
+          self.assertTrue(self.safety.safety_config_valid())
           self.safety.set_controls_allowed(True)
           self.safety.safety_tick()
           self.assertEqual(allowed, self.safety.get_controls_allowed())

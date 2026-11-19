@@ -5,11 +5,12 @@ import unittest
 from opendbc.car.structs import CarParams
 from opendbc.car.tesla.values import CANBUS
 from opendbc.safety.tests.common import CANPackerSafety
+from opendbc.safety.tests.mads_common import MadsParamSpResetMixin
 from opendbc.sunnypilot.car.tesla.values import TeslaSafetyFlagsSP
 import opendbc.safety.tests.test_tesla as t
 
 
-class TestTeslaVehicleBusSafety(t.TestTeslaStockSafety):
+class TestTeslaVehicleBusSafety(MadsParamSpResetMixin, t.TestTeslaStockSafety):
   # MADS screen button, ported from sunnypilot, see LICENSE.sunnypilot
 
   def setUp(self):
@@ -28,6 +29,7 @@ class TestTeslaVehicleBusSafety(t.TestTeslaStockSafety):
   def test_rx_lagging(self):
     # the 2 Hz screen button check lags after 10 missed messages (5 s), the rest after 1 s
     n = self.safety.get_rx_checks_len()
+    self.assertGreater(n, 0)
     for stale in range(n):
       lag_us = 5000000 if stale == n - 1 else 1000000
       for age, allowed in ((lag_us, True), (lag_us + 1, False)):
@@ -35,6 +37,7 @@ class TestTeslaVehicleBusSafety(t.TestTeslaStockSafety):
           self._reset_safety_hooks()
           self.safety.set_timer(2 * lag_us)
           self.safety.set_rx_checks_received(stale, age)
+          self.assertTrue(self.safety.safety_config_valid())
           self.safety.set_controls_allowed(True)
           self.safety.safety_tick()
           self.assertEqual(allowed, self.safety.get_controls_allowed())
@@ -81,7 +84,7 @@ class TestTeslaVehicleBusSafety(t.TestTeslaStockSafety):
         self.assertEqual(self.safety.get_rx_checks_len(), 10 if enabled else 9)
 
 
-class TestTeslaMadsCancelSafety(t.TestTeslaStockSafety):
+class TestTeslaMadsCancelSafety(MadsParamSpResetMixin, t.TestTeslaStockSafety):
   # cruise cancel (stalkless scroll wheel) ends longitudinal only while MADS holds lateral
   def _di_state_msg(self, cruise_state):
     return self.packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": cruise_state})
@@ -135,7 +138,7 @@ class TestTeslaMadsCancelSafety(t.TestTeslaStockSafety):
     self.assertFalse(self.safety.get_mads_force_disengage_on_brake())
 
 
-class TestTeslaMadsStockLkasSafety(t.TestTeslaStockSafety):
+class TestTeslaMadsStockLkasSafety(MadsParamSpResetMixin, t.TestTeslaStockSafety):
   # a stock LKAS rising edge is only a takeover when openpilot holds nothing, lateral included
   def _lkas_cam(self):
     return self._angle_cmd_msg(0, state=self.steer_control_types['LANE_KEEP_ASSIST'], bus=2)
@@ -165,7 +168,7 @@ def _corrupt(byte):
   return fix
 
 
-class TestTeslaMadsInvalidRxSafety(t.TestTeslaStockSafety):
+class TestTeslaMadsInvalidRxSafety(MadsParamSpResetMixin, t.TestTeslaStockSafety):
   # a corrupt safety message ends MADS lateral like it ends controls_allowed
   def _lateral_only(self):
     self.safety.set_mads_params(True, True, False)

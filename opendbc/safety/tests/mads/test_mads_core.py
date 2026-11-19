@@ -32,6 +32,9 @@ class TestMadsSafetyCore(unittest.TestCase):
     self.safety.set_mads_params(True, False, False)
     self.safety.set_timer(10_000_000)
 
+  def tearDown(self):
+    self.safety.set_current_safety_param_sp(0)
+
   def _engaged(self):
     self.safety.set_controls_allowed(True)
     self.safety.set_controls_allowed_lateral(True)
