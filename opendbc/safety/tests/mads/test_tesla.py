@@ -81,5 +81,41 @@ class TestTeslaVehicleBusSafety(t.TestTeslaStockSafety):
         self.assertEqual(self.safety.get_rx_checks_len(), 10 if enabled else 9)
 
 
+class TestTeslaMadsCancelSafety(t.TestTeslaStockSafety):
+  # cruise cancel (stalkless scroll wheel) ends longitudinal only while MADS holds lateral
+  def _di_state_msg(self, cruise_state):
+    return self.packer.make_can_msg_safety("DI_state", 0, {"DI_cruiseState": cruise_state})
+
+  def _engage(self, enable_mads, disengage_on_brake):
+    self.safety.set_mads_params(enable_mads, disengage_on_brake, False)
+    self.safety.set_heartbeat_engaged_mads(True)
+    self._rx(self._di_state_msg(1))
+    self._rx(self._di_state_msg(2))
+    self.assertTrue(self.safety.get_controls_allowed())
+    self.assertEqual(enable_mads, self.safety.get_controls_allowed_lateral())
+
+  def test_cancel_keeps_lateral_with_mads(self):
+    for cancel_state in (1, 0):  # STANDBY, UNAVAILABLE
+      with self.subTest(cancel_state=cancel_state):
+        self._engage(True, True)
+        self._rx(self._di_state_msg(cancel_state))
+        self.assertFalse(self.safety.get_controls_allowed())
+        self.assertFalse(self.safety.get_longitudinal_allowed())
+        self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+  def test_cancel_ends_everything_without_mads(self):
+    self._engage(False, False)
+    self._rx(self._di_state_msg(1))
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+  def test_brake_ends_everything_with_mads(self):
+    # Tesla is forced to disengage lateral on brake
+    self._engage(True, True)
+    self._rx(self._user_brake_msg(True))
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+
 if __name__ == "__main__":
   unittest.main()
