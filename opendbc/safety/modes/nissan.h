@@ -58,6 +58,15 @@ static void nissan_rx_hook(const CANPacket_t *msg) {
     bool cruise_engaged = (msg->data[0] >> 3) & 1U;
     pcm_cruise_check(cruise_engaged);
   }
+
+  // MADS main cruise state, ported from sunnypilot, see LICENSE.sunnypilot
+  if ((msg->addr == 0x239U) && (msg->bus == 0U)) {
+    safety.acc_main_on = GET_BIT(msg, 17U);
+  }
+
+  if ((msg->addr == 0x1B6U) && (msg->bus == (safety_setup.nissan_alt_eps ? 2U : 1U))) {
+    safety.acc_main_on = GET_BIT(msg, 36U);
+  }
 }
 
 static bool nissan_tx_hook(const CANPacket_t *msg) {
@@ -90,6 +99,19 @@ static bool nissan_tx_hook(const CANPacket_t *msg) {
   return tx;
 }
 
+#define NISSAN_COMMON_RX_CHECKS \
+  {.msg = {{0x185, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* STEER_TORQUE_SENSOR */ \
+  {.msg = {{0x285, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, \
+           {0x285, 1, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},  /* WHEEL_SPEEDS_REAR */ \
+  {.msg = {{0x30f, 2, 3, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, \
+           {0x30f, 1, 3, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},  /* CRUISE_STATE */ \
+  {.msg = {{0x15c, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, \
+           {0x15c, 1, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, \
+           {0x239, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}}},  /* GAS_PEDAL */ \
+  {.msg = {{0x454, 0, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, \
+           {0x454, 1, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, \
+           {0x1cc, 0, 4, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}}},  /* DOORS_LIGHTS / BRAKE */ \
+
 static safety_config nissan_init(uint16_t param) {
   static const CanMsg NISSAN_TX_MSGS[] = {
     {0x169, 0, 8, .check_relay = true},   // LKAS
@@ -102,24 +124,37 @@ static safety_config nissan_init(uint16_t param) {
 
   // Signals duplicated below due to the fact that these messages can come in on either CAN bus, depending on car model.
   static const RxCheck nissan_rx_checks[] = {
-    {.msg = {{0x185, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // STEER_TORQUE_SENSOR
-    {.msg = {{0x285, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x285, 1, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},  // WHEEL_SPEEDS_REAR
-    {.msg = {{0x30f, 2, 3, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x30f, 1, 3, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},  // CRUISE_STATE
-    {.msg = {{0x15c, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x15c, 1, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x239, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}}},  // GAS_PEDAL
-    {.msg = {{0x454, 0, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x454, 1, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
-             {0x1cc, 0, 4, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}}},  // DOORS_LIGHTS / BRAKE
+    NISSAN_COMMON_RX_CHECKS
+  };
+
+  // with MADS on, also read main cruise from PRO_PILOT, not on the Leaf
+  static const RxCheck nissan_mads_rx_checks[] = {
+    NISSAN_COMMON_RX_CHECKS
+    {.msg = {{0x1B6, 1, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+  };
+
+  static const RxCheck nissan_alt_eps_mads_rx_checks[] = {
+    NISSAN_COMMON_RX_CHECKS
+    {.msg = {{0x1B6, 2, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
   // EPS Location. false = V-CAN, true = C-CAN
   const uint16_t NISSAN_PARAM_ALT_EPS_BUS = 1;
 
+  const uint16_t NISSAN_PARAM_SP_LEAF = 1;
+
   safety_setup.nissan_alt_eps = GET_FLAG(param, NISSAN_PARAM_ALT_EPS_BUS);
-  return BUILD_SAFETY_CFG(nissan_rx_checks, NISSAN_TX_MSGS);
+  const bool nissan_leaf = GET_FLAG(safety_setup.current_safety_param_sp, NISSAN_PARAM_SP_LEAF);
+
+  safety_config ret = BUILD_SAFETY_CFG(nissan_rx_checks, NISSAN_TX_MSGS);
+  if (safety_setup.mads_system_enabled && !nissan_leaf) {
+    if (safety_setup.nissan_alt_eps) {
+      SET_RX_CHECKS(nissan_alt_eps_mads_rx_checks, ret);
+    } else {
+      SET_RX_CHECKS(nissan_mads_rx_checks, ret);
+    }
+  }
+  return ret;
 }
 
 const safety_hooks nissan_hooks = {
