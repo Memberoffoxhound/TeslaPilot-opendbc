@@ -632,6 +632,13 @@ class MadsRxChecksMixin:
     MadsRxChecksMixin._reset_hooks_raw(self)
     self.assertGreater(mads_len, self.safety.get_rx_checks_len())
 
+  def test_tx_hook_on_wrong_safety_mode(self):
+    # run comma's check on a comma-class view of this test (same state, MADS hooks), so its per-class exceptions apply
+    base = next(c for c in type(self).__mro__ if 'Mads' not in c.__name__)
+    view = base.__new__(base)
+    view.__dict__.update(self.__dict__)
+    base.test_tx_hook_on_wrong_safety_mode(view)
+
   def _reset_hooks_raw(self):
     self.safety.set_safety_hooks(self.safety.get_current_safety_mode(), self.safety.get_current_safety_param())
 
@@ -646,10 +653,6 @@ class MadsRxChecksMixin:
           self.safety.set_controls_allowed(True)
           self.safety.safety_tick()
           self.assertEqual(allowed, self.safety.get_controls_allowed())
-
-  def test_tx_hook_on_wrong_safety_mode(self):
-    # same TX set as the base test class, which covers this
-    pass
 
   def test_mads_acc_main_from_can(self):
     try:

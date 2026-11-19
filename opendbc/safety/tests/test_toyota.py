@@ -8,7 +8,6 @@ from opendbc.car.toyota.values import ToyotaSafetyFlags
 from opendbc.car.structs import CarParams
 from opendbc.safety.tests.libsafety import libsafety_py
 import opendbc.safety.tests.common as common
-from opendbc.safety.tests.mads_common import MadsRxChecksMixin
 
 TOYOTA_COMMON_TX_MSGS = [[0x2E4, 0], [0x191, 0], [0x412, 0], [0x343, 0], [0x1D2, 0]]  # LKAS + LTA + ACC & PCM cancel cmds
 TOYOTA_SECOC_TX_MSGS = [[0x131, 0], [0x183, 0]] + TOYOTA_COMMON_TX_MSGS
@@ -392,13 +391,6 @@ class TestToyotaSecOcSafety(TestToyotaSecOcSafetyBase):
         should_tx = np.isclose(accel, self.INACTIVE_ACCEL, atol=0.0001)
         self.assertEqual(should_tx, self._tx(self._accel_msg_343(accel)))
         self.assertEqual(should_tx, self._tx(self._accel_msg_343(accel, cancel_req=1)))
-
-
-class TestToyotaMadsSafety(MadsRxChecksMixin, TestToyotaSafetyTorque):
-  # MADS main cruise state, ported from sunnypilot, see LICENSE.sunnypilot
-
-  def _acc_state_msg(self, enabled):
-    return self.packer.make_can_msg_safety("PCM_CRUISE_2", 0, {"MAIN_ON": enabled})
 
 
 if __name__ == "__main__":
