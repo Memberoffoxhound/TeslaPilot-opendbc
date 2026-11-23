@@ -1,4 +1,3 @@
-import pytest
 import re
 import unittest
 
@@ -97,6 +96,6 @@ class TestTeslaLongitudinal(unittest.TestCase):
         t = controller.frame * DT_CTRL * 1e9
         _, can_sends = controller.update(CC, CS, t)
         parser.update([(int(t), [m for m in can_sends if m[0] == 0x2b9])])
-      assert parser.vl["DAS_control"]["DAS_accelMin"] == pytest.approx(accel, abs=0.05)
-      assert parser.vl["DAS_control"]["DAS_jerkMin"] == pytest.approx(CarControllerParams.JERK_LIMIT_MIN, abs=0.02)
-      assert parser.vl["DAS_control"]["DAS_jerkMax"] == pytest.approx(CarControllerParams.JERK_LIMIT_MAX, abs=0.02)
+      self.assertAlmostEqual(parser.vl["DAS_control"]["DAS_accelMin"], accel, delta=0.05)
+      self.assertAlmostEqual(parser.vl["DAS_control"]["DAS_jerkMin"], CarControllerParams.JERK_LIMIT_MIN, delta=0.02)
+      self.assertAlmostEqual(parser.vl["DAS_control"]["DAS_jerkMax"], CarControllerParams.JERK_LIMIT_MAX, delta=0.02)
