@@ -366,3 +366,40 @@ class TestCanParserPacker(unittest.TestCase):
     assert packer.make_can_msg("ACC_CONTROL", 0, {"UNKNOWN_SIGNAL": 0}) == (835, b'\x00\x00\x00\x00\x00\x00\x00N', 0)
     assert packer.make_can_msg("UNKNOWN_MESSAGE", 0, {"UNKNOWN_SIGNAL": 0}) == (0, b'', 0)
     assert packer.make_can_msg(0, 0, {"UNKNOWN_SIGNAL": 0}) == (0, b'', 0)
+
+  def test_set_timeout_grace_and_filtered_faults(self):
+    msgs = [("CAN_FD_MESSAGE", 100)]
+    packer = CANPacker(TEST_DBC)
+    parser = CANParser(TEST_DBC, msgs, 0)
+    parser.set_timeout("CAN_FD_MESSAGE", 1.2)
+
+    # learn 100 Hz for 1.5 s
+    for i in range(150):
+      t = int(i * 0.01 * 1e9)
+      parser.update([(t, [packer.make_can_msg("CAN_FD_MESSAGE", 0, {})])])
+      assert parser.can_valid
+    assert parser.message_states[245].timeout_threshold == 1_200_000_000
+    assert parser.filtered_faults == 0
+
+    # exactly 1.20 s gap stays valid and counts 1 filtered fault on recovery
+    t_last = int(149 * 0.01 * 1e9)
+    for k in range(1, 120):
+      t = t_last + int(k * 0.01 * 1e9)
+      parser.update([(t, [])])
+      assert parser.can_valid
+    t_rec = t_last + 1_200_000_000
+    parser.update([(t_rec, [packer.make_can_msg("CAN_FD_MESSAGE", 0, {})])])
+    assert parser.can_valid
+    assert parser.filtered_faults == 1
+
+    # >1.25 s gap disengages at ~1.25 s and does not count as filtered
+    for k in range(1, 126):
+      t = t_rec + int(k * 0.01 * 1e9)
+      parser.update([(t, [])])
+      if k <= 120:
+        assert parser.can_valid
+      else:
+        _ = parser.can_valid
+    assert not parser.can_valid
+    parser.update([(t_rec + 1_300_000_000, [packer.make_can_msg("CAN_FD_MESSAGE", 0, {})])])
+    assert parser.filtered_faults == 1

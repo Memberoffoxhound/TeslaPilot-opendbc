@@ -30,6 +30,9 @@ class MessageState:
   counter_fail: int = 0
   first_seen_nanos: int = 0
   last_warning_log_nanos: int = 0
+  min_timeout_ns: int = 0
+  filtered_faults: int = 0
+  _in_grace: bool = False
 
   def rate_limited_log(self, last_update_nanos: int, msg: str) -> None:
     if (last_update_nanos - self.last_warning_log_nanos) >= 1_000_000_000:
@@ -65,6 +68,11 @@ class MessageState:
     if checksum_failed or counter_failed:
       return False
 
+    if self._in_grace:
+      if self.timestamps and (nanos - self.timestamps[-1]) <= self.timeout_threshold:
+        self.filtered_faults += 1
+      self._in_grace = False
+
     if not self.vals:
       self.vals = [0.0] * len(self.signals)
       self.all_vals = [[] for _ in self.signals]
@@ -79,7 +87,7 @@ class MessageState:
       dt = (self.timestamps[-1] - self.timestamps[0]) * 1e-9
       if (dt > 1.0 or (self.timestamps.maxlen is not None and len(self.timestamps) >= self.timestamps.maxlen)) and dt != 0:
         self.frequency = min((len(self.timestamps) - 1) / dt, 100.0)
-        self.timeout_threshold = (1_000_000_000 / self.frequency) * 10
+        self.timeout_threshold = max((1_000_000_000 / self.frequency) * 10, self.min_timeout_ns)
     return True
 
   def update_counter(self, cur_count: int, cnt_size: int) -> bool:
@@ -95,8 +103,14 @@ class MessageState:
       return True
     if not self.timestamps:
       return False
-    if (current_nanos - self.timestamps[-1]) > self.timeout_threshold:
+    elapsed = current_nanos - self.timestamps[-1]
+    if elapsed > self.timeout_threshold:
+      self._in_grace = False
       return False
+    if self.min_timeout_ns > 0 and self.frequency > 0:
+      period_ns = 1_000_000_000 / self.frequency
+      if elapsed > period_ns * 10 + CAN_INVALID_CNT * period_ns:
+        self._in_grace = True
     return True
 
 
@@ -170,9 +184,26 @@ class CANParser:
     else:
       # if frequency not specified, assume 1Hz until we learn it
       freq = 1
-    state.timeout_threshold = (1_000_000_000 / freq) * 10
+    state.timeout_threshold = max((1_000_000_000 / freq) * 10, state.min_timeout_ns)
 
     self.message_states[msg.address] = state
+
+  def set_timeout(self, name_or_addr: str | int, timeout_s: float) -> None:
+    if isinstance(name_or_addr, numbers.Number):
+      msg = self.dbc.addr_to_msg.get(int(name_or_addr))
+    else:
+      msg = self.dbc.name_to_msg.get(name_or_addr)
+    if msg is None:
+      raise RuntimeError(f"could not find message {name_or_addr!r} in DBC {self.dbc_name}")
+    if msg.address not in self.addresses:
+      self._add_message(name_or_addr)
+    state = self.message_states[msg.address]
+    state.min_timeout_ns = int(round(timeout_s * 1_000_000_000))
+    state.timeout_threshold = max(state.timeout_threshold, state.min_timeout_ns)
+
+  @property
+  def filtered_faults(self) -> int:
+    return sum(st.filtered_faults for st in self.message_states.values())
 
   @property
   def bus_timeout(self) -> bool:
@@ -192,6 +223,7 @@ class CANParser:
     for state in self.message_states.values():
       if state.counter_fail >= MAX_BAD_COUNTER:
         counters_valid = False
+        state._in_grace = False
         state.rate_limited_log(self._last_update_nanos, f"counter invalid, {state.counter_fail=} {MAX_BAD_COUNTER=}")
       if not state.valid(self._last_update_nanos, bus_timeout):
         valid = False

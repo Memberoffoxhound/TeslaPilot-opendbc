@@ -127,7 +127,9 @@ class CarState(CarStateBase):
 
   @staticmethod
   def get_can_parsers(CP):
+    cp_ap_party = CANParser(DBC[CP.carFingerprint][Bus.party], [], CANBUS.autopilot_party)
+    cp_ap_party.set_timeout("SCCM_steeringAngleSensor", 1.2)
     return {
       Bus.party: CANParser(DBC[CP.carFingerprint][Bus.party], [], CANBUS.party),
-      Bus.ap_party: CANParser(DBC[CP.carFingerprint][Bus.party], [], CANBUS.autopilot_party)
+      Bus.ap_party: cp_ap_party,
     }
