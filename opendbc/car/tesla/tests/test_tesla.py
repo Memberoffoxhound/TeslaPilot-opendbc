@@ -102,11 +102,16 @@ class TestTeslaLongitudinal(unittest.TestCase):
 
   def test_sccm_steering_angle_timeout(self):
     CP = CarInterface.get_params(CAR.TESLA_MODEL_3, gen_empty_fingerprint(), [], False, False, False)
-    parsers = CarInterface(CP).can_parsers
+    CI = CarInterface(CP)
+    CI.update([])
+    parsers = CI.can_parsers
     st = parsers[Bus.ap_party].message_states[0x129]
     assert st.name == "SCCM_steeringAngleSensor"
     assert st.min_timeout_ns == 1_200_000_000
     assert st.timeout_threshold >= 1_200_000_000
+    for cp in CI.can_parsers.values():
+      for addr, state in cp.message_states.items():
+        assert state.min_timeout_ns == (1_200_000_000 if (cp.bus, addr) == (CANBUS.autopilot_party, 0x129) else 0)
     # after learning 100 Hz over >1 s, floor keeps threshold at 1.2 s instead of shrinking to 100 ms
     from opendbc.can import CANPacker
     packer = CANPacker(DBC[CAR.TESLA_MODEL_3][Bus.party])
