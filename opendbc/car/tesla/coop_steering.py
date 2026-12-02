@@ -61,7 +61,7 @@ class CoopSteeringCarController:
     torque = apply_deadzone(driver_torque, STEER_OVERRIDE_MIN_TORQUE)
     torque_to_angle = get_override_torque_to_angle(vEgo, VM)
     target_error = torque * torque_to_angle - self.angle_override
-    holding_torque = self.angle_override / torque_to_angle if abs(vEgo) > 0.1 else 0
+    holding_torque = self.angle_override / torque_to_angle
     delta_limit = abs(torque - holding_torque) * STEER_OVERRIDE_DELTA_PER_NM
     delta = apply_bounds(target_error, delta_limit)
 

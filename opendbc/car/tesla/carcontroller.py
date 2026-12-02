@@ -5,7 +5,7 @@ from opendbc.car.lateral import apply_steer_angle_limits_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.tesla.coop_steering import CoopSteeringCarController
 from opendbc.car.tesla.teslacan import TeslaCAN
-from opendbc.car.tesla.values import CarControllerParams
+from opendbc.car.tesla.values import CarControllerParams, STEER_DISENGAGE_THRESHOLD
 from opendbc.car.vehicle_model import VehicleModel
 
 
@@ -34,7 +34,7 @@ class CarController(CarControllerBase):
     # Tesla EPS enforces disabling steering on heavy lateral override force.
     # When enabling in a tight curve, we wait until user reduces steering force to start steering.
     # Canceling is done on rising edge and is handled generically with CC.cruiseControl.cancel
-    lat_active = CC.latActive and not CS.out.steeringDisengage
+    lat_active = CC.latActive and not CS.out.steeringDisengage and abs(CS.out.steeringTorque) <= STEER_DISENGAGE_THRESHOLD
 
     if self.frame % 2 == 0:
       # Angular rate limit based on speed
