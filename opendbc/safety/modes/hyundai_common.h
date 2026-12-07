@@ -94,7 +94,7 @@ static void hyundai_common_cruise_buttons_check(const uint8_t cruise_button, con
 }
 
 // MADS: reset mismatches on the acc_main_on rising edge
-void hyundai_common_reset_acc_main_on_mismatches(void) {
+static void hyundai_common_reset_acc_main_on_mismatches(void) {
   if (safety.acc_main_on && !safety.hyundai_acc_main_on_prev) {
     safety.hyundai_acc_main_on_mismatches = 0U;
   }
@@ -102,7 +102,7 @@ void hyundai_common_reset_acc_main_on_mismatches(void) {
 }
 
 // MADS: exit lateral if openpilot and panda main cruise desync for 3 frames
-void hyundai_common_acc_main_on_sync(void) {
+static void hyundai_common_acc_main_on_sync(void) {
   if (safety.acc_main_on && !safety.hyundai_acc_main_on_tx) {
     safety.hyundai_acc_main_on_mismatches += 1U;
     if (safety.hyundai_acc_main_on_mismatches >= 3U) {

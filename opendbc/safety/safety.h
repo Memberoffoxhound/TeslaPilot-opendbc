@@ -294,7 +294,7 @@ static void tick_copy(void) {
   for (int i=0; i < safety_setup.current_safety_config.rx_checks_len; i++) {
     RxStatus *status = &safety.rx_status[i];
     uint32_t elapsed_time = safety_get_ts_elapsed(ts, status->last_timestamp);
-    // lagging after 1s, at least 10 missed messages since RX checks are >= 10Hz (see TestSafetyConfigs)
+    // lagging after 1s, or after MADS_MAX_MISSED_MSGS for low-rate MADS button msgs
     // 2s of lag is worst case, since the function is called at 1Hz
     status->lagging = elapsed_time > rx_lag_threshold(&safety_setup.current_safety_config.rx_checks[i].msg[status->index]);
     if (status->lagging || !is_msg_valid(i)) {
