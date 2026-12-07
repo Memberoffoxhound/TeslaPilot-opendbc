@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # MADS checks on the safety core, not tied to a brand
 import importlib
+import inspect
 import os
 import unittest
 
 from opendbc.car.structs import CarParams
 from opendbc.safety.tests import common
 from opendbc.safety.tests.libsafety import libsafety_py
+from opendbc.safety.tests.mads_common import MadsSafetyTestBase
 
 # the only rx checks allowed under 10 Hz: MADS-only button msgs (Chrysler 0x28A/0x330, Tesla UI_status2 0x3DF)
 EXEMPT_ADDRS = {0x28A, 0x330, 0x3DF}
@@ -114,6 +116,60 @@ class TestMadsSafetyCore(unittest.TestCase):
     self.safety.tick_mads_state(False, True, False, True, False)
     self.assertFalse(self.safety.get_controls_allowed_lateral())
 
+
+def _comma_car_safety_classes():
+  tests_dir = os.path.join(os.path.dirname(libsafety_py.__file__), "..")
+  out = []
+  for f in sorted(os.listdir(tests_dir)):
+    if f.startswith("test_") and f.endswith(".py"):
+      m = importlib.import_module("opendbc.safety.tests." + f[:-3])
+      for c in vars(m).values():
+        if isinstance(c, type) and issubclass(c, common.CarSafetyTest) and c is not common.CarSafetyTest \
+            and getattr(c, "SAFETY_MODEL", None) is not None:
+          out.append(c)
+  return out
+
+
+def _explicit_mads_comma_bases():
+  bases = set()
+  mads_dir = os.path.join(os.path.dirname(libsafety_py.__file__), "..", "mads")
+  for f in sorted(os.listdir(mads_dir)):
+    if f.startswith("test_") and f.endswith(".py") and f != os.path.basename(__file__):
+      m = importlib.import_module("opendbc.safety.tests.mads." + f[:-3])
+      for c in vars(m).values():
+        if isinstance(c, type) and issubclass(c, MadsSafetyTestBase):
+          for b in c.__mro__:
+            if b.__module__.startswith("opendbc.safety.tests.test_") and issubclass(b, common.CarSafetyTest):
+              bases.add(b)
+              break
+  return bases
+
+
+# MADS tests for comma CarSafetyTest classes that have no explicit MADS subclass
+def _self_skips(cls):
+  # comma templates skip themselves by name; a TestMads_ prefix would bypass that
+  fn = getattr(cls, "setUpClass", None)
+  if fn is None:
+    return False
+  try:
+    src = inspect.getsource(fn)
+  except OSError:
+    return False
+  return "SkipTest" in src and (f'"{cls.__name__}"' in src or f"'{cls.__name__}'" in src)
+
+
+_used = set()
+_covered = _explicit_mads_comma_bases()
+for _cls in _comma_car_safety_classes():
+  if _cls in _covered or _self_skips(_cls):
+    continue
+  name = "TestMads_" + "".join(ch if (ch.isalnum() or ch == "_") else "_" for ch in _cls.__name__)
+  while name in _used:
+    name += "_"
+  _used.add(name)
+  # keep the car's setup and helpers, but do not rerun its comma tests
+  ns = {n: None for n in dir(_cls) if n.startswith("test_") and not hasattr(MadsSafetyTestBase, n)}
+  globals()[name] = type(name, (MadsSafetyTestBase, _cls), ns)
 
 
 if __name__ == "__main__":
