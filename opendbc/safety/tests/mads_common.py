@@ -620,6 +620,28 @@ class MadsSafetyTestBase:
     self.assertFalse(self.safety.get_controls_allowed_lateral())
     self.assertFalse(self.safety.get_longitudinal_allowed())
 
+  def test_no_reengage_after_brake_with_pending_request(self):
+    # request left set while engaged must not re-enable after a brake disengage
+    self.safety.set_mads_params(True, True, False)
+    self.safety.set_controls_allowed_lateral(True)
+    self.safety.set_controls_requested_lateral(True)
+
+    self.safety.tick_mads_state(False, True, False, True, False)
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+    self.assertFalse(self.safety.get_controls_requested_lateral())
+
+    self.safety.tick_mads_state(False, True, False, False, False)
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+  def test_no_reengage_same_cycle_brake(self):
+    # a request and a brake in the same tick must not enable lateral
+    self.safety.set_mads_params(True, True, False)
+    self.safety.set_controls_allowed_lateral(False)
+    self.safety.set_controls_requested_lateral(False)
+
+    self.safety.tick_mads_state(False, True, False, True, False)
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+
   def test_lateral_defaults_false_on_safety_init(self):
     self.safety.set_mads_params(True, False, False)
     # After init, system_enabled is True but controls_allowed_lateral must be False
