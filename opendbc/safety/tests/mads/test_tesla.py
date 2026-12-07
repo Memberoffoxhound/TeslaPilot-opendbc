@@ -14,6 +14,7 @@ import opendbc.safety.tests.test_tesla as t
 
 class TestTeslaVehicleBusSafety(MadsLateralSteerMixin, MadsParamSpResetMixin, MadsSafetyTestBase, t.TestTeslaStockSafety):
   # MADS screen button, ported from sunnypilot, see LICENSE.sunnypilot
+  MADS_BRAKE_FORCED = True
 
   def setUp(self):
     super().setUp()
@@ -95,8 +96,12 @@ class TestTeslaVehicleBusSafety(MadsLateralSteerMixin, MadsParamSpResetMixin, Ma
 TestTeslaMadsStockSafety = type(
   "TestTeslaMadsStockSafety",
   (MadsParamSpResetMixin, MadsSafetyTestBase, t.TestTeslaStockSafety),
-  _nulled(t.TestTeslaStockSafety),
+  {**_nulled(t.TestTeslaStockSafety), "MADS_BRAKE_FORCED": True},
 )
+
+
+class TestTeslaMadsLongitudinalSafety(MadsParamSpResetMixin, MadsSafetyTestBase, t.TestTeslaLongitudinalSafety):
+  MADS_BRAKE_FORCED = True
 
 
 class TestTeslaMadsCancelSafety(MadsParamSpResetMixin, t.TestTeslaStockSafety):

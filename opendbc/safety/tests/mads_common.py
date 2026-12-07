@@ -9,6 +9,7 @@ MADS_RX_INVALID = 128
 
 class MadsSafetyTestBase:
   safety: libsafety_py.LibSafety
+  MADS_BRAKE_FORCED = False
 
   def _lkas_button_msg(self, enabled):
     fn = getattr(super(), "_lkas_button_msg", None)
@@ -63,6 +64,17 @@ class MadsSafetyTestBase:
           self._rx(self._speed_msg(0))
           self.assertFalse(self.safety.get_controls_allowed())
           self.assertFalse(self.safety.get_longitudinal_allowed())
+
+  def test_mads_brake_forced_disengage(self):
+    # remain-active keeps lateral, unless this mode always ends it on brake
+    self.safety.set_mads_params(True, False, False)
+    self._rx(self._user_brake_msg(False))
+    self.safety.set_controls_allowed_lateral(True)
+    self._rx(self._user_brake_msg(True))
+    if self.MADS_BRAKE_FORCED:
+      self.assertFalse(self.safety.get_controls_allowed_lateral())
+    else:
+      self.assertTrue(self.safety.get_controls_allowed_lateral())
 
   def test_ban_safety_main_off_disengages_lateral(self):
     try:
