@@ -1,6 +1,5 @@
 # Ported from sunnypilot, see LICENSE.sunnypilot.
 from opendbc.testing import parameterized
-import abc
 import unittest
 
 from opendbc.safety.tests.libsafety import libsafety_py
@@ -8,16 +7,20 @@ from opendbc.safety.tests.libsafety import libsafety_py
 MADS_RX_INVALID = 128
 
 
-class MadsSafetyTestBase(unittest.TestCase):
+class MadsSafetyTestBase:
   safety: libsafety_py.LibSafety
 
-  @abc.abstractmethod
   def _lkas_button_msg(self, enabled):
-    raise NotImplementedError
+    try:
+      return super()._lkas_button_msg(enabled)
+    except AttributeError:
+      raise NotImplementedError from None
 
-  @abc.abstractmethod
   def _acc_state_msg(self, enabled):
-    raise NotImplementedError
+    try:
+      return super()._acc_state_msg(enabled)
+    except AttributeError:
+      raise NotImplementedError from None
 
   def setUp(self):
     super().setUp()
@@ -796,7 +799,7 @@ class MadsLateralSteerMixin:
       self.safety = lib
 
 
-class MadsRxChecksMixin(MadsLateralSteerMixin, MadsParamSpResetMixin):
+class MadsRxChecksMixin(MadsLateralSteerMixin, MadsParamSpResetMixin, MadsSafetyTestBase):
   # Builds the safety config with MADS on, so the MADS-only rx checks are present
   MADS_PARAM_SP = 0
   MADS_LOW_RATE_LAG_US: dict[int, int] = {}  # rx check index -> lag time, for button msgs under 10 Hz

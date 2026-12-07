@@ -2,11 +2,11 @@
 # MADS variants of comma safety tests, ported from sunnypilot, see LICENSE.sunnypilot
 import unittest
 
-from opendbc.safety.tests.mads_common import MadsLateralSteerMixin
+from opendbc.safety.tests.mads_common import MadsLateralSteerMixin, MadsSafetyTestBase
 import opendbc.safety.tests.test_honda as t
 
 
-class HondaMadsMixin(MadsLateralSteerMixin):
+class HondaMadsMixin(MadsLateralSteerMixin, MadsSafetyTestBase):
   # MADS button, ported from sunnypilot, see LICENSE.sunnypilot
   cnt_mads_button = 0
 

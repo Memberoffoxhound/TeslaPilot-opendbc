@@ -7,12 +7,12 @@ from opendbc.car.structs import CarParams
 from opendbc.car.tesla.values import CANBUS
 from opendbc.safety.tests.libsafety import libsafety_py
 from opendbc.safety.tests.common import CANPackerSafety
-from opendbc.safety.tests.mads_common import MadsLateralSteerMixin, MadsParamSpResetMixin
+from opendbc.safety.tests.mads_common import MadsLateralSteerMixin, MadsParamSpResetMixin, MadsSafetyTestBase
 from opendbc.sunnypilot.car.tesla.values import TeslaSafetyFlagsSP
 import opendbc.safety.tests.test_tesla as t
 
 
-class TestTeslaVehicleBusSafety(MadsLateralSteerMixin, MadsParamSpResetMixin, t.TestTeslaStockSafety):
+class TestTeslaVehicleBusSafety(MadsLateralSteerMixin, MadsParamSpResetMixin, MadsSafetyTestBase, t.TestTeslaStockSafety):
   # MADS screen button, ported from sunnypilot, see LICENSE.sunnypilot
 
   def setUp(self):
