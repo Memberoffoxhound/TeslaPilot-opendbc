@@ -55,6 +55,8 @@ class MadsSafetyTestBase:
         self._rx(self._user_brake_msg(True))
         self.assertFalse(self.safety.get_controls_allowed())
         self.assertFalse(self.safety.get_longitudinal_allowed())
+        if not disengage and not pause and not self.safety.get_mads_force_disengage_on_brake():
+          self.assertTrue(self.safety.get_controls_allowed_lateral())
 
         for _ in range(3):
           self._rx(self._user_brake_msg(False))
@@ -617,21 +619,6 @@ class MadsSafetyTestBase:
     self.assertFalse(self.safety.get_controls_allowed())
     self.assertFalse(self.safety.get_controls_allowed_lateral())
     self.assertFalse(self.safety.get_longitudinal_allowed())
-
-  def test_mads_brake_remain_active_ends_only_longitudinal(self):
-    self._skip_if_brake_mode_forced()
-    self.safety.set_mads_params(True, False, False)  # remain active on brake
-
-    self._rx(self._user_brake_msg(False))
-    self.safety.set_controls_requested_lateral(True)
-    self.safety.set_controls_allowed_lateral(True)
-    self.safety.set_controls_allowed(True)
-
-    # brake ends longitudinal, lateral stays
-    self._rx(self._user_brake_msg(True))
-    self.assertFalse(self.safety.get_controls_allowed())
-    self.assertFalse(self.safety.get_longitudinal_allowed())
-    self.assertTrue(self.safety.get_controls_allowed_lateral())
 
   def test_lateral_defaults_false_on_safety_init(self):
     self.safety.set_mads_params(True, False, False)
