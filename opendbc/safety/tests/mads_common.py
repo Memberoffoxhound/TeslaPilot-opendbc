@@ -11,16 +11,16 @@ class MadsSafetyTestBase:
   safety: libsafety_py.LibSafety
 
   def _lkas_button_msg(self, enabled):
-    try:
-      return super()._lkas_button_msg(enabled)
-    except AttributeError:
-      raise NotImplementedError from None
+    fn = getattr(super(), "_lkas_button_msg", None)
+    if fn is None:
+      raise NotImplementedError
+    return fn(enabled)
 
   def _acc_state_msg(self, enabled):
-    try:
-      return super()._acc_state_msg(enabled)
-    except AttributeError:
-      raise NotImplementedError from None
+    fn = getattr(super(), "_acc_state_msg", None)
+    if fn is None:
+      raise NotImplementedError
+    return fn(enabled)
 
   def setUp(self):
     super().setUp()
