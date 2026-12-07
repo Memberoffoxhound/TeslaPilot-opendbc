@@ -5,6 +5,7 @@
 #include <stdbool.h>
 
 #include "opendbc/safety/can.h"
+#include "opendbc/safety/sunnypilot/mads_declarations.h"
 
 // from cereal.car.CarParams.SafetyModel
 #define SAFETY_SILENT 0U
@@ -191,6 +192,7 @@ typedef struct {
   const bool ignore_counter : 1;      // counter check is not performed when set to true
   const unsigned int max_counter : 8; // maximum value of the counter, nonzero exactly when the counter is checked
   const bool ignore_quality_flag : 1; // true if quality flag check is skipped
+  const bool ignore_frequency_check : 1; // for low rate button msgs, MADS only
 } CanMsgCheck;
 
 // dynamic state of an RX check, reset on safety mode init
@@ -251,6 +253,9 @@ void safety_tick(void);
 void safety_heartbeat(bool engaged);
 void safety_heartbeat_check(void);
 void safety_alternative_experience(int alt_exp);
+void safety_heartbeat_mads(bool engaged);
+void safety_param_sp(uint16_t param_sp);
+bool safety_controls_allowed_lateral(void);
 
 typedef enum {
   CHRYSLER_RAM_DT,
@@ -341,6 +346,18 @@ typedef struct {
   bool volkswagen_resume_button_prev;
   bool volkswagen_brake_pedal_switch;
   bool volkswagen_brake_pressure_detected;
+
+  // MADS
+  bool controls_allowed_lateral;
+  ButtonState mads_button_press;
+  MADSState mads;
+  bool heartbeat_engaged_mads;
+  uint32_t heartbeat_engaged_mads_mismatches;
+
+  bool hyundai_main_button_prev;
+  bool hyundai_acc_main_on_prev;
+  bool hyundai_acc_main_on_tx;
+  uint32_t hyundai_acc_main_on_mismatches;
 } SafetyState;
 
 typedef struct {
@@ -349,6 +366,13 @@ typedef struct {
   const safety_hooks *current_hooks;
   safety_config current_safety_config;
   int alternative_experience;
+  uint16_t current_safety_param_sp;
+
+  // MADS config, set with the alternative experience
+  bool mads_system_enabled;
+  bool mads_disengage_lateral_on_brake;
+  bool mads_pause_lateral_on_brake;
+  bool mads_force_disengage_on_brake;  // set by a safety mode, e.g. Tesla
 
   ChryslerPlatform chrysler_platform;
 
@@ -373,6 +397,8 @@ typedef struct {
   bool hyundai_legacy;
   bool hyundai_canfd_alt_buttons;
   bool hyundai_canfd_lka_steer_msg_alt;
+  bool hyundai_longitudinal_main_cruise_toggleable;
+  bool hyundai_has_lda_button;
 
   bool nissan_alt_eps;
 
@@ -380,6 +406,8 @@ typedef struct {
   bool subaru_pg_reversed_driver_torque;
 
   bool tesla_longitudinal;
+  bool tesla_has_vehicle_bus;
+  uint8_t tesla_mads_screen_button_fingers;
 
   bool toyota_secoc;
   bool toyota_alt_brake;

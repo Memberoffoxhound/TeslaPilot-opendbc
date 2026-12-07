@@ -13,6 +13,7 @@
 #define CHRYSLER_DAS_6            0x2A6  // LKAS HUD and auto headlight control from DASM
 #define CHRYSLER_LKAS_COMMAND     0x292  // LKAS controls from DASM
 #define CHRYSLER_CRUISE_BUTTONS   0x23B  // Cruise control buttons
+#define CHRYSLER_TRACTION_BUTTON  0x330  // Traction control button, MADS button
 
 // RAM DT addresses
 #define CHRYSLER_RAM_DT_EPS_2            0x31
@@ -23,6 +24,7 @@
 #define CHRYSLER_RAM_DT_DAS_6            0xFA
 #define CHRYSLER_RAM_DT_LKAS_COMMAND     0xA6
 #define CHRYSLER_RAM_DT_CRUISE_BUTTONS   0xB1
+#define CHRYSLER_RAM_DT_Center_Stack_2   0x28A  // MADS button
 
 // RAM HD addresses
 #define CHRYSLER_RAM_HD_EPS_2            0x220
@@ -35,6 +37,7 @@
 #endif
 #define CHRYSLER_RAM_HD_LKAS_COMMAND     0x276
 #define CHRYSLER_RAM_HD_CRUISE_BUTTONS   0x23A
+#define CHRYSLER_RAM_HD_Center_Stack_2   0x28A  // MADS button
 
 typedef struct {
   uint32_t EPS_2;
@@ -94,6 +97,7 @@ static void chrysler_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, chrysler_get_addrs()->DAS_3, das_3_bus)) {
     bool cruise_engaged = GET_BIT(msg, 21U);
     pcm_cruise_check(cruise_engaged);
+    safety.acc_main_on = GET_BIT(msg, 20U);
   }
 
   // TODO: use the same message for both
@@ -115,6 +119,14 @@ static void chrysler_rx_hook(const CANPacket_t *msg) {
   // exit controls on rising edge of brake press
   if (msg_matches(msg, chrysler_get_addrs()->ESP_1, 0U)) {
     safety.brake_pressed = ((msg->data[0U] & 0xFU) >> 2U) == 1U;
+  }
+
+  // MADS button, ported from sunnypilot, see LICENSE.sunnypilot
+  if ((safety_setup.chrysler_platform == CHRYSLER_PACIFICA) && msg_matches(msg, CHRYSLER_TRACTION_BUTTON, 0U)) {
+    safety.mads_button_press = GET_BIT(msg, 53U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
+  }
+  if ((safety_setup.chrysler_platform != CHRYSLER_PACIFICA) && msg_matches(msg, CHRYSLER_RAM_DT_Center_Stack_2, 0U)) {
+    safety.mads_button_press = GET_BIT(msg, 57U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
   }
 }
 
@@ -194,6 +206,25 @@ static safety_config chrysler_init(uint16_t param) {
     {.msg = {{CHRYSLER_DAS_3, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
+  // with MADS on, also watch the button (sent about once a second)
+  static const RxCheck chrysler_ram_dt_mads_rx_checks[] = {
+    {.msg = {{CHRYSLER_RAM_DT_EPS_2, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_DT_ESP_1, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_DT_ESP_8, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_DT_ECM_5, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_DT_DAS_3, 2, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_DT_Center_Stack_2, 0, 8, 1U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .ignore_frequency_check = true}, { 0 }, { 0 }}},
+  };
+
+  static const RxCheck chrysler_mads_rx_checks[] = {
+    {.msg = {{CHRYSLER_EPS_2, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_ESP_1, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{514, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_ECM_5, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_DAS_3, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_TRACTION_BUTTON, 0, 8, 1U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .ignore_frequency_check = true}, { 0 }, { 0 }}},
+  };
+
   static const CanMsg CHRYSLER_TX_MSGS[] = {
     {CHRYSLER_CRUISE_BUTTONS, 0, 3, .check_relay = false},
     {CHRYSLER_LKAS_COMMAND, 0, 6, .check_relay = true},
@@ -215,6 +246,15 @@ static safety_config chrysler_init(uint16_t param) {
     {.msg = {{CHRYSLER_RAM_HD_DAS_3, 2, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
+  static const RxCheck chrysler_ram_hd_mads_rx_checks[] = {
+    {.msg = {{CHRYSLER_RAM_HD_EPS_2, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_HD_ESP_1, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_HD_ESP_8, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_HD_ECM_5, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_HD_DAS_3, 2, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{CHRYSLER_RAM_HD_Center_Stack_2, 0, 8, 1U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .ignore_frequency_check = true}, { 0 }, { 0 }}},
+  };
+
   static const CanMsg CHRYSLER_RAM_HD_TX_MSGS[] = {
     {CHRYSLER_RAM_HD_CRUISE_BUTTONS, 2, 3, .check_relay = false},
     {CHRYSLER_RAM_HD_LKAS_COMMAND, 0, 8, .check_relay = true},
@@ -232,14 +272,23 @@ static safety_config chrysler_init(uint16_t param) {
   if (enable_ram_dt) {
     safety_setup.chrysler_platform = CHRYSLER_RAM_DT;
     ret = BUILD_SAFETY_CFG(chrysler_ram_dt_rx_checks, CHRYSLER_RAM_DT_TX_MSGS);
+    if (safety_setup.mads_system_enabled) {
+      SET_RX_CHECKS(chrysler_ram_dt_mads_rx_checks, ret);
+    }
 #ifdef ALLOW_DEBUG
   } else if (enable_ram_hd) {
     safety_setup.chrysler_platform = CHRYSLER_RAM_HD;
     ret = BUILD_SAFETY_CFG(chrysler_ram_hd_rx_checks, CHRYSLER_RAM_HD_TX_MSGS);
+    if (safety_setup.mads_system_enabled) {
+      SET_RX_CHECKS(chrysler_ram_hd_mads_rx_checks, ret);
+    }
 #endif
   } else {
     safety_setup.chrysler_platform = CHRYSLER_PACIFICA;
     ret = BUILD_SAFETY_CFG(chrysler_rx_checks, CHRYSLER_TX_MSGS);
+    if (safety_setup.mads_system_enabled) {
+      SET_RX_CHECKS(chrysler_mads_rx_checks, ret);
+    }
   }
   return ret;
 }

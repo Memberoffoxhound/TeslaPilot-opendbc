@@ -51,6 +51,10 @@
   {.msg = {{0x1D2, 0, 8, 33U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},                           \
   {.msg = {{0x224, 0, 8, 40U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
+// MADS main cruise state, only with MADS on
+#define TOYOTA_PCM_CRUISE_2_ADDR_CHECK \
+  {.msg = {{0x1D3, 0, 8, 33U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
+
 #define TOYOTA_SECOC_RX_CHECKS                                                                                                             \
   TOYOTA_COMMON_RX_CHECKS(false)                                                                                                           \
   {.msg = {{0x176, 0, 8, 32U, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},                           \
@@ -143,6 +147,11 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
     if (safety_setup.toyota_alt_brake && msg_matches(msg, 0x224U, 0U)) {
       safety.brake_pressed = GET_BIT(msg, 5U);  // BRAKE_MODULE.BRAKE_PRESSED (toyota_new_mc_pt_generated.dbc)
     }
+  }
+
+  // MADS main cruise state, ported from sunnypilot, see LICENSE.sunnypilot
+  if (msg_matches(msg, 0x1D3U, 0U)) {
+    safety.acc_main_on = GET_BIT(msg, 15U);
   }
 
   // sample speed
@@ -393,6 +402,23 @@ static safety_config toyota_init(uint16_t param) {
     }
   }
 
+  static const RxCheck toyota_secoc_mads_rx_checks[] = {
+    TOYOTA_SECOC_RX_CHECKS
+    TOYOTA_PCM_CRUISE_2_ADDR_CHECK
+  };
+  static const RxCheck toyota_lta_mads_rx_checks[] = {
+    TOYOTA_RX_CHECKS(true)
+    TOYOTA_PCM_CRUISE_2_ADDR_CHECK
+  };
+  static const RxCheck toyota_lka_mads_rx_checks[] = {
+    TOYOTA_RX_CHECKS(false)
+    TOYOTA_PCM_CRUISE_2_ADDR_CHECK
+  };
+  static const RxCheck toyota_lka_alt_brake_mads_rx_checks[] = {
+    TOYOTA_ALT_BRAKE_RX_CHECKS(false)
+    TOYOTA_PCM_CRUISE_2_ADDR_CHECK
+  };
+
   if (safety_setup.toyota_secoc) {
     static const RxCheck toyota_secoc_rx_checks[] = {
       TOYOTA_SECOC_RX_CHECKS
@@ -418,6 +444,18 @@ static safety_config toyota_init(uint16_t param) {
       SET_RX_CHECKS(toyota_lka_rx_checks, ret);
     } else {
       SET_RX_CHECKS(toyota_lka_alt_brake_rx_checks, ret);
+    }
+  }
+
+  if (safety_setup.mads_system_enabled) {
+    if (safety_setup.toyota_secoc) {
+      SET_RX_CHECKS(toyota_secoc_mads_rx_checks, ret);
+    } else if (safety_setup.toyota_lta) {
+      SET_RX_CHECKS(toyota_lta_mads_rx_checks, ret);
+    } else if (!safety_setup.toyota_alt_brake) {
+      SET_RX_CHECKS(toyota_lka_mads_rx_checks, ret);
+    } else {
+      SET_RX_CHECKS(toyota_lka_alt_brake_mads_rx_checks, ret);
     }
   }
 

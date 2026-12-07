@@ -57,6 +57,13 @@ static const LongitudinalLimits HYUNDAI_LONG_LIMITS = {
 #define HYUNDAI_SCC12_ADDR_CHECK(scc_bus)                                                                            \
   {.msg = {{0x421, (scc_bus), 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
+// MADS only, ported from sunnypilot, see LICENSE.sunnypilot
+#define HYUNDAI_SCC11_ADDR_CHECK(scc_bus)                                                                              \
+  {.msg = {{0x420, (scc_bus), 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
+
+#define HYUNDAI_LDA_BUTTON_ADDR_CHECK                                                                                  \
+  {.msg = {{0x391, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
+
 #define HYUNDAI_FCEV_GAS_ADDR_CHECK \
   {.msg = {{0x91,  0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
@@ -140,6 +147,14 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     hyundai_common_cruise_state_check(cruise_engaged);
   }
 
+  // MADS main cruise from SCC11 and LKAS button from LDA. SCC11 is only rx checked without openpilot long
+  if (msg_matches(msg, 0x420U, safety_setup.hyundai_camera_scc ? 2U : 0U)) {
+    safety.acc_main_on = GET_BIT(msg, 0U);
+  }
+  if (msg_matches(msg, 0x391U, 0U)) {
+    safety.mads_button_press = GET_BIT(msg, 4U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
+  }
+
   if (msg_matches(msg, 0x251U, 0U)) {
     int torque_driver_new = from_offset(GET_BYTES_LE(msg, 0, 2) & 0x7ffU, 1024);
     // update array of samples
@@ -177,6 +192,8 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x394U, 0U)) {
     safety.brake_pressed = ((msg->data[5] >> 5U) & 0x3U) == 0x2U;
   }
+
+  hyundai_common_reset_acc_main_on_mismatches();
 }
 
 static bool hyundai_tx_hook(const CANPacket_t *msg) {
@@ -195,6 +212,12 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
     if ((CR_VSM_DecCmd != 0U) || FCA_CmdAct || CF_VSM_DecCmdAct) {
       tx = false;
     }
+  }
+
+  // MADS: track the main cruise state openpilot sends
+  if (msg->addr == 0x420U) {
+    safety.hyundai_acc_main_on_tx = GET_BIT(msg, 0U);
+    hyundai_common_acc_main_on_sync();
   }
 
   // ACCEL: safety check
@@ -285,10 +308,32 @@ static safety_config hyundai_init(uint16_t param) {
       HYUNDAI_FCEV_GAS_ADDR_CHECK
     };
 
+    static const RxCheck hyundai_lda_button_long_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_LDA_BUTTON_ADDR_CHECK
+    };
+
+    static const RxCheck hyundai_fcev_lda_button_long_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_FCEV_GAS_ADDR_CHECK
+      HYUNDAI_LDA_BUTTON_ADDR_CHECK
+    };
+
+    const bool lda = safety_setup.mads_system_enabled && safety_setup.hyundai_has_lda_button;
     if (safety_setup.hyundai_fcev_gas_signal) {
-      SET_RX_CHECKS(hyundai_fcev_long_rx_checks, ret);
+      if (lda) {
+        SET_RX_CHECKS(hyundai_fcev_lda_button_long_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(hyundai_fcev_long_rx_checks, ret);
+      }
     } else {
-      SET_RX_CHECKS(hyundai_long_rx_checks, ret);
+      if (lda) {
+        SET_RX_CHECKS(hyundai_lda_button_long_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(hyundai_long_rx_checks, ret);
+      }
     }
     if (safety_setup.hyundai_camera_scc) {
       SET_TX_MSGS(HYUNDAI_CAMERA_SCC_LONG_TX_MSGS, ret);
@@ -302,7 +347,29 @@ static safety_config hyundai_init(uint16_t param) {
       HYUNDAI_SCC12_ADDR_CHECK(2)
     };
 
+    static const RxCheck hyundai_cam_scc_mads_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_SCC12_ADDR_CHECK(2)
+      HYUNDAI_SCC11_ADDR_CHECK(2)
+    };
+
+    static const RxCheck hyundai_cam_scc_mads_lda_button_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_SCC12_ADDR_CHECK(2)
+      HYUNDAI_SCC11_ADDR_CHECK(2)
+      HYUNDAI_LDA_BUTTON_ADDR_CHECK
+    };
+
     ret = BUILD_SAFETY_CFG(hyundai_cam_scc_rx_checks, HYUNDAI_CAMERA_SCC_TX_MSGS);
+    if (safety_setup.mads_system_enabled) {
+      if (safety_setup.hyundai_has_lda_button) {
+        SET_RX_CHECKS(hyundai_cam_scc_mads_lda_button_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(hyundai_cam_scc_mads_rx_checks, ret);
+      }
+    }
   } else {
     static const RxCheck hyundai_rx_checks[] = {
        HYUNDAI_COMMON_RX_CHECKS
@@ -317,11 +384,57 @@ static safety_config hyundai_init(uint16_t param) {
       HYUNDAI_FCEV_GAS_ADDR_CHECK
     };
 
+    static const RxCheck hyundai_mads_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_SCC12_ADDR_CHECK(0)
+      HYUNDAI_SCC11_ADDR_CHECK(0)
+    };
+
+    static const RxCheck hyundai_mads_lda_button_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_SCC12_ADDR_CHECK(0)
+      HYUNDAI_SCC11_ADDR_CHECK(0)
+      HYUNDAI_LDA_BUTTON_ADDR_CHECK
+    };
+
+    static const RxCheck hyundai_fcev_mads_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_SCC12_ADDR_CHECK(0)
+      HYUNDAI_SCC11_ADDR_CHECK(0)
+      HYUNDAI_FCEV_GAS_ADDR_CHECK
+    };
+
+    static const RxCheck hyundai_fcev_mads_lda_button_rx_checks[] = {
+      HYUNDAI_COMMON_RX_CHECKS
+      HYUNDAI_WHL_SPD_TCS_RX_CHECKS
+      HYUNDAI_SCC12_ADDR_CHECK(0)
+      HYUNDAI_SCC11_ADDR_CHECK(0)
+      HYUNDAI_FCEV_GAS_ADDR_CHECK
+      HYUNDAI_LDA_BUTTON_ADDR_CHECK
+    };
+
     SET_TX_MSGS(HYUNDAI_TX_MSGS, ret);
+    const bool mads = safety_setup.mads_system_enabled;
+    const bool lda = mads && safety_setup.hyundai_has_lda_button;
     if (safety_setup.hyundai_fcev_gas_signal) {
-      SET_RX_CHECKS(hyundai_fcev_rx_checks, ret);
+      if (lda) {
+        SET_RX_CHECKS(hyundai_fcev_mads_lda_button_rx_checks, ret);
+      } else if (mads) {
+        SET_RX_CHECKS(hyundai_fcev_mads_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(hyundai_fcev_rx_checks, ret);
+      }
     } else {
-      SET_RX_CHECKS(hyundai_rx_checks, ret);
+      if (lda) {
+        SET_RX_CHECKS(hyundai_mads_lda_button_rx_checks, ret);
+      } else if (mads) {
+        SET_RX_CHECKS(hyundai_mads_rx_checks, ret);
+      } else {
+        SET_RX_CHECKS(hyundai_rx_checks, ret);
+      }
     }
   }
   return ret;
@@ -335,11 +448,22 @@ static safety_config hyundai_legacy_init(uint16_t param) {
     HYUNDAI_SCC12_ADDR_CHECK(0)
   };
 
+  static const RxCheck hyundai_legacy_mads_rx_checks[] = {
+    HYUNDAI_COMMON_RX_CHECKS
+    HYUNDAI_LEGACY_WHL_SPD_TCS_RX_CHECKS
+    HYUNDAI_SCC12_ADDR_CHECK(0)
+    HYUNDAI_SCC11_ADDR_CHECK(0)
+  };
+
   hyundai_common_init(param);
   safety_setup.hyundai_legacy = true;
   safety_setup.hyundai_longitudinal = false;
   safety_setup.hyundai_camera_scc = false;
-  return BUILD_SAFETY_CFG(hyundai_legacy_rx_checks, HYUNDAI_TX_MSGS);
+  safety_config ret = BUILD_SAFETY_CFG(hyundai_legacy_rx_checks, HYUNDAI_TX_MSGS);
+  if (safety_setup.mads_system_enabled) {
+    SET_RX_CHECKS(hyundai_legacy_mads_rx_checks, ret);
+  }
+  return ret;
 }
 
 static const safety_hooks hyundai_hooks = {

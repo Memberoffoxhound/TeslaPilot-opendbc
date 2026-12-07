@@ -34,6 +34,7 @@
 
 #define SUBARU_MAIN_BUS 0U
 #define SUBARU_ALT_BUS  1U
+#define SUBARU_CAM_BUS  2U  // MADS
 
 #define SUBARU_BASE_TX_MSGS(alt_bus, lkas_msg) \
   {(lkas_msg),                   SUBARU_MAIN_BUS, 8, .check_relay = true},  \
@@ -43,6 +44,9 @@
 
 #define SUBARU_COMMON_TX_MSGS(alt_bus) \
   {MSG_SUBARU_ES_Distance, (alt_bus), 8, .check_relay = false}, \
+
+#define SUBARU_LKAS_STATE_RX_CHECK \
+  {.msg = {{MSG_SUBARU_ES_LKAS_State, SUBARU_CAM_BUS, 8, 10U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
 
 #define SUBARU_COMMON_RX_CHECKS(alt_bus)                                                                                                         \
   {.msg = {{MSG_SUBARU_Throttle,        SUBARU_MAIN_BUS, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
@@ -76,10 +80,19 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
     update_sample(&safety.torque_driver, torque_driver_new);
   }
 
+  // MADS button from the LKAS dash state, ported from sunnypilot, see LICENSE.sunnypilot
+  if (msg_matches(msg, MSG_SUBARU_ES_LKAS_State, SUBARU_CAM_BUS)) {
+    int lkas_hud = (msg->data[2] & 0x0CU) >> 2U;
+    if (lkas_hud != 0) {
+      safety.mads_button_press = MADS_BUTTON_PRESSED;
+    }
+  }
+
   // enter controls on rising edge of ACC, exit controls on ACC off
   if (msg_matches(msg, MSG_SUBARU_CruiseControl, alt_main_bus)) {
     bool cruise_engaged = GET_BIT(msg, 41U);
     pcm_cruise_check(cruise_engaged);
+    safety.acc_main_on = GET_BIT(msg, 40U);
   }
 
   // update vehicle moving with any non-zero wheel speed
@@ -174,6 +187,23 @@ static safety_config subaru_init(uint16_t param) {
       SUBARU_COMMON_RX_CHECKS(SUBARU_MAIN_BUS)
     };
     ret = BUILD_SAFETY_CFG(subaru_rx_checks, SUBARU_TX_MSGS);
+  }
+
+  // with MADS on, also watch the LKAS dash state
+  static const RxCheck subaru_gen2_mads_rx_checks[] = {
+    SUBARU_COMMON_RX_CHECKS(SUBARU_ALT_BUS)
+    SUBARU_LKAS_STATE_RX_CHECK
+  };
+  static const RxCheck subaru_mads_rx_checks[] = {
+    SUBARU_COMMON_RX_CHECKS(SUBARU_MAIN_BUS)
+    SUBARU_LKAS_STATE_RX_CHECK
+  };
+  if (safety_setup.mads_system_enabled) {
+    if (safety_setup.subaru_gen2) {
+      SET_RX_CHECKS(subaru_gen2_mads_rx_checks, ret);
+    } else {
+      SET_RX_CHECKS(subaru_mads_rx_checks, ret);
+    }
   }
   return ret;
 }

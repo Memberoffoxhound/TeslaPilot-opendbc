@@ -19,6 +19,9 @@ int main(void) {
   SAFETY_UNUSED(safety_heartbeat);
   SAFETY_UNUSED(safety_heartbeat_check);
   SAFETY_UNUSED(safety_alternative_experience);
+  SAFETY_UNUSED(safety_heartbeat_mads);
+  SAFETY_UNUSED(safety_param_sp);
+  SAFETY_UNUSED(safety_controls_allowed_lateral);
   SAFETY_UNUSED(set_safety_hooks);
   return 0;
 }

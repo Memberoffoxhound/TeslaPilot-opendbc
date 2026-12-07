@@ -28,6 +28,7 @@ static void subaru_preglobal_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, MSG_SUBARU_PG_CruiseControl, SUBARU_PG_MAIN_BUS)) {
     bool cruise_engaged = GET_BIT(msg, 49U);
     pcm_cruise_check(cruise_engaged);
+    safety.acc_main_on = GET_BIT(msg, 48U);  // MADS, ported from sunnypilot, see LICENSE.sunnypilot
   }
 
   // update vehicle moving with any non-zero wheel speed

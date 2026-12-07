@@ -59,6 +59,11 @@ static void gm_rx_hook(const CANPacket_t *msg) {
     safety.brake_pressed = msg->data[1] >= 8U;
   }
 
+  // MADS main cruise state, ported from sunnypilot, see LICENSE.sunnypilot
+  if (msg_matches(msg, 0xC9U, 0U)) {
+    safety.acc_main_on = GET_BIT(msg, 29U);
+  }
+
   if (msg_matches(msg, 0xC9U, 0U) && (safety_setup.gm_hw == GM_CAM)) {
     safety.brake_pressed = GET_BIT(msg, 40U);
   }

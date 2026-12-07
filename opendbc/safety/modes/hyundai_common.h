@@ -30,6 +30,16 @@ static void hyundai_common_init(uint16_t param) {
 
   safety.hyundai_last_button_interaction = HYUNDAI_PREV_BUTTON_SAMPLES;
 
+  // MADS, ported from sunnypilot, see LICENSE.sunnypilot
+  const uint16_t HYUNDAI_PARAM_SP_LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE = 2;
+  const uint16_t HYUNDAI_PARAM_SP_HAS_LDA_BUTTON = 4;
+  safety_setup.hyundai_longitudinal_main_cruise_toggleable = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE);
+  safety_setup.hyundai_has_lda_button = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_HAS_LDA_BUTTON);
+  safety.hyundai_main_button_prev = false;
+  safety.hyundai_acc_main_on_prev = false;
+  safety.hyundai_acc_main_on_tx = false;
+  safety.hyundai_acc_main_on_mismatches = 0U;
+
 #ifdef ALLOW_DEBUG
   const uint16_t HYUNDAI_PARAM_LONGITUDINAL = 4;
   safety_setup.hyundai_longitudinal = GET_FLAG(param, HYUNDAI_PARAM_LONGITUDINAL);
@@ -73,7 +83,34 @@ static void hyundai_common_cruise_buttons_check(const uint8_t cruise_button, con
       exit_controls();
     }
 
+    // MADS: toggle main cruise on the main button rising edge
+    if (main_button && !safety.hyundai_main_button_prev && safety_setup.hyundai_longitudinal_main_cruise_toggleable) {
+      safety.acc_main_on = !safety.acc_main_on;
+    }
+
     safety.cruise_button_prev = cruise_button;
+    safety.hyundai_main_button_prev = main_button;
+  }
+}
+
+// MADS: reset mismatches on the acc_main_on rising edge
+void hyundai_common_reset_acc_main_on_mismatches(void) {
+  if (safety.acc_main_on && !safety.hyundai_acc_main_on_prev) {
+    safety.hyundai_acc_main_on_mismatches = 0U;
+  }
+  safety.hyundai_acc_main_on_prev = safety.acc_main_on;
+}
+
+// MADS: exit lateral if openpilot and panda main cruise desync for 3 frames
+void hyundai_common_acc_main_on_sync(void) {
+  if (safety.acc_main_on && !safety.hyundai_acc_main_on_tx) {
+    safety.hyundai_acc_main_on_mismatches += 1U;
+    if (safety.hyundai_acc_main_on_mismatches >= 3U) {
+      safety.acc_main_on = false;
+      mads_exit_controls(MADS_DISENGAGE_REASON_NON_PCM_ACC_MAIN_DESYNC);
+    }
+  } else {
+    safety.hyundai_acc_main_on_mismatches = 0U;
   }
 }
 
