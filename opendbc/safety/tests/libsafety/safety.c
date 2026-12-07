@@ -54,6 +54,109 @@ void set_rx_checks_received(int stale, uint32_t age) {
   }
 }
 
+// MADS: corrupt one rx check, kind 0 checksum, 1 quality flag, 2 counter
+void set_rx_check_invalid(int i, int kind) {
+  if (kind == 0) {
+    SAFETY_SET(rx_status[i].valid_checksum, false);
+  } else if (kind == 1) {
+    SAFETY_SET(rx_status[i].valid_quality_flag, false);
+  } else {
+    SAFETY_SET(rx_status[i].wrong_counters, MAX_WRONG_COUNTERS);
+  }
+}
+
+// MADS: hooks that fail every rx check a mode does not ignore (bad checksum, stuck counter, bad quality)
+static safety_hooks bad_frame_hooks;
+static const safety_hooks *bad_frame_saved_hooks;
+
+uint32_t bad_frame_checksum(const CANPacket_t *msg) {
+  (void)msg;
+  return 1U;
+}
+
+uint32_t bad_frame_computed_checksum(const CANPacket_t *msg) {
+  (void)msg;
+  return 0U;
+}
+
+uint8_t bad_frame_counter(const CANPacket_t *msg) {
+  (void)msg;
+  return 0U;
+}
+
+bool bad_frame_quality(const CANPacket_t *msg) {
+  (void)msg;
+  return false;
+}
+
+void set_bad_frame_hooks(bool on) {
+  if (on) {
+    bad_frame_saved_hooks = safety_a.setup.current_hooks;
+    bad_frame_hooks = *bad_frame_saved_hooks;
+    bad_frame_hooks.get_checksum = bad_frame_checksum;
+    bad_frame_hooks.compute_checksum = bad_frame_computed_checksum;
+    bad_frame_hooks.get_counter = bad_frame_counter;
+    bad_frame_hooks.get_quality_flag_valid = bad_frame_quality;
+    safety_a.setup.current_hooks = &bad_frame_hooks;
+    safety_b.setup.current_hooks = &bad_frame_hooks;
+    // counter 0 is never the expected next one, and wrong counters start saturated
+    for (int i = 0; i < safety_a.setup.current_safety_config.rx_checks_len; i++) {
+      SAFETY_SET(rx_status[i].last_counter, 0U);
+      SAFETY_SET(rx_status[i].wrong_counters, MAX_WRONG_COUNTERS);
+    }
+  } else {
+    safety_a.setup.current_hooks = bad_frame_saved_hooks;
+    safety_b.setup.current_hooks = bad_frame_saved_hooks;
+  }
+}
+
+int get_rx_check_bus(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].bus;
+}
+
+int get_rx_check_len(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].len;
+}
+
+// MADS: one tick against a single 2 Hz test rx check last seen age us ago, returns rx_checks_invalid
+static const RxCheck test_low_rate_rx_check[] = {
+  {.msg = {{0x123, 0, 8, 2U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+};
+static const RxCheck test_low_rate_rx_check_exempt[] = {
+  {.msg = {{0x123, 0, 8, 2U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .ignore_frequency_check = true}, { 0 }, { 0 }}},
+};
+
+bool tick_with_low_rate_rx_check(bool exempt, uint32_t age) {
+  const RxCheck *saved = safety_a.setup.current_safety_config.rx_checks;
+  int saved_len = safety_a.setup.current_safety_config.rx_checks_len;
+  const RxCheck *check = exempt ? test_low_rate_rx_check_exempt : test_low_rate_rx_check;
+  safety_a.setup.current_safety_config.rx_checks = check;
+  safety_b.setup.current_safety_config.rx_checks = check;
+  safety_a.setup.current_safety_config.rx_checks_len = 1;
+  safety_b.setup.current_safety_config.rx_checks_len = 1;
+  set_rx_checks_received(0, age);
+  safety_tick();
+  bool invalid = safety_a.state.safety_rx_checks_invalid;
+  safety_a.setup.current_safety_config.rx_checks = saved;
+  safety_b.setup.current_safety_config.rx_checks = saved;
+  safety_a.setup.current_safety_config.rx_checks_len = saved_len;
+  safety_b.setup.current_safety_config.rx_checks_len = saved_len;
+  return invalid;
+}
+
+// MADS: rx check config of the current mode, by index
+int get_rx_check_addr(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].addr;
+}
+
+int get_rx_check_frequency(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].frequency;
+}
+
+bool get_rx_check_ignore_frequency(int i) {
+  return safety_setup.current_safety_config.rx_checks[i].msg[safety.rx_status[i].index].ignore_frequency_check;
+}
+
 void set_controls_allowed(bool c){
   SAFETY_SET(controls_allowed, c);
 }
@@ -226,9 +329,124 @@ bool get_honda_fwd_brake(void){
   return safety.honda_fwd_brake;
 }
 
+// MADS, ported from sunnypilot, see LICENSE.sunnypilot
+// run on both copies so they stay equal
+#define MADS_BOTH(call) \
+  do { \
+    current_copy = &safety_b; \
+    call; \
+    current_copy = &safety_a; \
+    call; \
+  } while (0)
+
+void mads_apply_alternative_experience(int mode){
+  MADS_BOTH(mads_set_alternative_experience(mode));
+}
+
+void tick_mads_state(bool vm, bool acc_main, bool op_allowed, bool braking, bool steering_disengage){
+  MADS_BOTH(mads_state_update(vm, acc_main, op_allowed, braking, steering_disengage));
+}
+
+void mads_heartbeat_engaged_check_both(void){
+  MADS_BOTH(mads_heartbeat_engaged_check());
+}
+
+bool get_controls_allowed_lateral(void){
+  return safety.controls_allowed_lateral;
+}
+
+bool get_controls_requested_lateral(void){
+  return safety.mads.controls_requested_lateral;
+}
+
+bool get_enable_mads(void){
+  return safety_setup.mads_system_enabled;
+}
+
+bool get_disengage_lateral_on_brake(void){
+  return safety_setup.mads_disengage_lateral_on_brake;
+}
+
+bool get_pause_lateral_on_brake(void){
+  return safety_setup.mads_pause_lateral_on_brake;
+}
+
+void set_acc_main_on(bool c){
+  SAFETY_SET(acc_main_on, c);
+}
+
+void set_current_safety_param_sp(uint16_t param){
+  safety_param_sp(param);
+}
+
+uint16_t get_current_safety_param_sp(void){
+  return safety_setup.current_safety_param_sp;
+}
+
+void set_mads_button_press(int c){
+  SAFETY_SET(mads_button_press, (ButtonState)c);
+}
+
+int get_mads_button_press(void){
+  return safety.mads_button_press;
+}
+
+void set_controls_allowed_lateral(bool c){
+  SAFETY_SET(controls_allowed_lateral, c);
+}
+
+bool get_mads_force_disengage_on_brake(void){
+  return safety_setup.mads_force_disengage_on_brake;
+}
+
+bool get_mads_acc_main(void){
+  return safety.mads.acc_main.current;
+}
+
+int mads_get_current_disengage_reason(void){
+  return safety.mads.active_reason;
+}
+
+void mads_set_current_disengage_reason(int reason){
+  SAFETY_SET(mads.active_reason, reason);
+}
+
+void set_controls_requested_lateral(bool c){
+  SAFETY_SET(mads.controls_requested_lateral, c);
+}
+
+void set_mads_params(bool enable_mads, bool disengage_lateral_on_brake, bool pause_lateral_on_brake){
+  int mode = safety_setup.alternative_experience & ~(ALT_EXP_ENABLE_MADS | ALT_EXP_MADS_DISENGAGE_LATERAL_ON_BRAKE | ALT_EXP_MADS_PAUSE_LATERAL_ON_BRAKE);
+  if (enable_mads) {
+    mode |= ALT_EXP_ENABLE_MADS;
+    if (disengage_lateral_on_brake) {
+      mode |= ALT_EXP_MADS_DISENGAGE_LATERAL_ON_BRAKE;
+    } else if (pause_lateral_on_brake) {
+      mode |= ALT_EXP_MADS_PAUSE_LATERAL_ON_BRAKE;
+    } else {
+    }
+  }
+  safety_alternative_experience(mode);
+}
+
+void set_heartbeat_engaged_mads(bool c){
+  safety_heartbeat_mads(c);
+}
+
+void set_steering_disengage(bool c){
+  SAFETY_SET(steering_disengage, c);
+}
+
+uint32_t get_hyundai_acc_main_on_mismatches(void){
+  return safety.hyundai_acc_main_on_mismatches;
+}
+
 void init_tests(void){
   SAFETY_SET(safety_mode_cnt, 2U);  // avoid ignoring relay_malfunction logic
   safety_alternative_experience(0);
+  safety_param_sp(0);
+  safety_heartbeat_mads(false);
+  SAFETY_SET(heartbeat_engaged_mads_mismatches, 0U);
   set_timer(0);
   timer_step = 0;
   SAFETY_SET(ts_steer_req_mismatch_last, 0);
