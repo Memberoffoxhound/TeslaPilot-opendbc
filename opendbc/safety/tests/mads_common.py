@@ -615,6 +615,21 @@ class MadsSafetyTestBase(unittest.TestCase):
     self.assertFalse(self.safety.get_controls_allowed_lateral())
     self.assertFalse(self.safety.get_longitudinal_allowed())
 
+  def test_mads_brake_remain_active_ends_only_longitudinal(self):
+    self._skip_if_brake_mode_forced()
+    self.safety.set_mads_params(True, False, False)  # remain active on brake
+
+    self._rx(self._user_brake_msg(False))
+    self.safety.set_controls_requested_lateral(True)
+    self.safety.set_controls_allowed_lateral(True)
+    self.safety.set_controls_allowed(True)
+
+    # brake ends longitudinal, lateral stays
+    self._rx(self._user_brake_msg(True))
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertFalse(self.safety.get_longitudinal_allowed())
+    self.assertTrue(self.safety.get_controls_allowed_lateral())
+
   def test_lateral_defaults_false_on_safety_init(self):
     self.safety.set_mads_params(True, False, False)
     # After init, system_enabled is True but controls_allowed_lateral must be False
