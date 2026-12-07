@@ -7,7 +7,7 @@ from opendbc.car.structs import CarParams
 from opendbc.car.tesla.values import CANBUS
 from opendbc.safety.tests.libsafety import libsafety_py
 from opendbc.safety.tests.common import CANPackerSafety
-from opendbc.safety.tests.mads_common import MadsLateralSteerMixin, MadsParamSpResetMixin, MadsSafetyTestBase
+from opendbc.safety.tests.mads_common import MadsLateralSteerMixin, MadsParamSpResetMixin, MadsSafetyTestBase, _nulled
 from opendbc.sunnypilot.car.tesla.values import TeslaSafetyFlagsSP
 import opendbc.safety.tests.test_tesla as t
 
@@ -90,6 +90,13 @@ class TestTeslaVehicleBusSafety(MadsLateralSteerMixin, MadsParamSpResetMixin, Ma
         self.safety.set_mads_params(enabled, False, False)
         self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, 0)
         self.assertEqual(self.safety.get_rx_checks_len(), 10 if enabled else 9)
+
+
+TestTeslaMadsStockSafety = type(
+  "TestTeslaMadsStockSafety",
+  (MadsParamSpResetMixin, MadsSafetyTestBase, t.TestTeslaStockSafety),
+  _nulled(t.TestTeslaStockSafety),
+)
 
 
 class TestTeslaMadsCancelSafety(MadsParamSpResetMixin, t.TestTeslaStockSafety):

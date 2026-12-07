@@ -717,6 +717,11 @@ class MadsSafetyTestBase:
     self.assertFalse(self.safety.get_pause_lateral_on_brake())
 
 
+def _nulled(cls):
+  # drop comma test_* methods; keep setup and helpers
+  return {n: None for n in dir(cls) if n.startswith("test_") and not hasattr(MadsSafetyTestBase, n)}
+
+
 class MadsParamSpResetMixin:
   # param_sp and MADS params outlive set_safety_hooks, so they must not leak into the next test
   def setUp(self):

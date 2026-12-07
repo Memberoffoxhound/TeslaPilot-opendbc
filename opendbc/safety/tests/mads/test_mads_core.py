@@ -8,7 +8,7 @@ import unittest
 from opendbc.car.structs import CarParams
 from opendbc.safety.tests import common
 from opendbc.safety.tests.libsafety import libsafety_py
-from opendbc.safety.tests.mads_common import MadsSafetyTestBase
+from opendbc.safety.tests.mads_common import MadsSafetyTestBase, _nulled
 
 # the only rx checks allowed under 10 Hz: MADS-only button msgs (Chrysler 0x28A/0x330, Tesla UI_status2 0x3DF)
 EXEMPT_ADDRS = {0x28A, 0x330, 0x3DF}
@@ -167,9 +167,8 @@ for _cls in _comma_car_safety_classes():
   while name in _used:
     name += "_"
   _used.add(name)
-  # keep the car's setup and helpers, but do not rerun its comma tests
-  ns = {n: None for n in dir(_cls) if n.startswith("test_") and not hasattr(MadsSafetyTestBase, n)}
-  globals()[name] = type(name, (MadsSafetyTestBase, _cls), ns)
+  # generated classes null comma test_* methods so the suite stays MADS-only; explicit MADS subclasses rerun them under MADS params
+  globals()[name] = type(name, (MadsSafetyTestBase, _cls), _nulled(_cls))
 
 
 if __name__ == "__main__":
