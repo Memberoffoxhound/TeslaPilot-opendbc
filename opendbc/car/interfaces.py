@@ -113,6 +113,8 @@ class CarInterfaceBase(ABC):
   RadarInterface: type['RadarInterfaceBase'] = RadarInterfaceBase
 
   DRIVABLE_GEARS: tuple[structs.CarState.GearShifter, ...] = ()
+  mads_cs = None  # MADS button and main cruise, set by opendbc.sunnypilot.car.interfaces.setup_mads
+  fingerprints: dict[int, dict[int, int]] | None = None
 
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
@@ -245,6 +247,8 @@ class CarInterfaceBase(ABC):
 
     # get CarState
     ret = self.CS.update(self.can_parsers)
+    if self.mads_cs is not None:
+      self.mads_cs.update_mads(ret, self.can_parsers)
 
     ret.canValid = all(cp.can_valid for cp in self.can_parsers.values())
     ret.canTimeout = any(cp.bus_timeout for cp in self.can_parsers.values())
